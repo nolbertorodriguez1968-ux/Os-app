@@ -85,7 +85,7 @@ var OS_CONFIG = window.OS_CONFIG || {
 };
 var WA_NUMBER="5493534452176";
 var ADMIN_WA=WA_NUMBER; // WhatsApp del administrador que recibe los avisos de cambio de aranceles
-var TOKEN_SECS=300; // el token dura 5 minutos
+var TOKEN_SECS=600; // el token dura 10 minutos
 var PADRON=[]; // el padrón NO está en el código: se carga desde la base de datos
 function titulo(t){return t.toLowerCase().replace(/(^|\s)(\S)/g,function(m,a,b){return a+b.toUpperCase()})}
 function dniDe(r){return r.cond==="TITULAR"?r.c.slice(2,10):r.c}
@@ -169,7 +169,7 @@ var TABS={
 // Datos que se generan durante la demo
 var PEND=[],AUD=[],ENV=[],DDJJ={},CRED={},FACTS=[],FORMS=[],SEEDED=[],TEL={},NOTIF=[],ALTAS=[],DOCS={},REINT=[],MOVS=[],CHEQ=[],CONC={},ENVIOS=[];
 var state={tab:"cred",who:0,esp:"clinica",q:"",tema:"Consulta general",msg:"",user:null,lrol:"afiliado",lu:"",lp:"",err:"",aq:"",hq:"",hsel:"",val:null,cuil:"",res:null,djE:"",djP:"",djMsg:"",djChk:{},aerr:"",audKey:null,lastAud:null,audErr:"",pact:false,lc:"",ln:"",lr:"",lok:"",pf:{},provErr:"",provKey:null,pconf:"",lastPrest:"",nq:"",ng:"Todas",nlim:40,ndel:"",nerr:"",nmsg:"",nf:{},pa:{},fv:{},fmsg:"",cu:null,pnomSel:"",ff:{},fdel:"",vimg:{},pv:{},adm:{},act:{ck:false,conf:false,msg:"",err:"",cfg:null},efc:"",efmsg:"",prmes:"",pcols:null,psolo:false,alta:null,altaOk:null,afSel:"",aelim:"",hconf:false,hmsg:"",anu:"",telv:null,voz:false,vozSig:"",vozHola:false,pcedit:"",pcval:"",pce:{},aedit:"",anv:""};
-var TOK_SECRET="os-demo-2026",TOK_C={};
+var TOK_META={},TOK_P={};
 var _u=0;function uid(){return Date.now()*1000+(_u++%1000)}
 
 // ——— Utilidades ———
@@ -192,11 +192,17 @@ function regen(g,per){var prev=CRED[g];CRED[g]={vence:prox11(new Date()),gen:iso
 function estadoAp(g){var d=DDJJ[g];if(!d||!d.length)return["warn","Sin DDJJ"];return d[0].ap?["ok","Con aportes"]:["bad","Sin aportes"]}
 function ventana(){return Math.floor(Date.now()/(TOKEN_SECS*1000))}
 function restan(){return TOKEN_SECS-Math.floor((Date.now()/1000)%TOKEN_SECS)}
-function tok(dni,w){var k=dni+":"+w;if(TOK_C[k])return TOK_C[k];
- return TOK_C[k]=sha(TOK_SECRET+":"+dni+":"+w).then(function(h){var n=0,i;if(/^[0-9a-f]{8,}$/.test(h))n=parseInt(h.slice(0,8),16);else for(i=0;i<h.length;i++)n=(n*31+h.charCodeAt(i))>>>0;return String(100000+n%900000)})}
-function paintToken(){var t=$("#tk");if(!t||!state.user||state.user.rol!=="afiliado")return;var p=FAMILY[state.who],r=restan();
- tok(p.af,ventana()).then(function(c){var e=$("#tk");if(e&&FAMILY[state.who]===p)e.textContent=c.slice(0,3)+" "+c.slice(3)});
- $("#tb").style.width=(r/TOKEN_SECS*100)+"%";$("#ts").textContent="Se renueva en "+Math.floor(r/60)+":"+pad(r%60)}
+function tok(dni){var m=TOK_META[dni];if(m&&Date.now()<m.vence-1500)return Promise.resolve(m.token);
+ if(TOK_P[dni])return TOK_P[dni];
+ var pr=sbRpc("os_token_afiliado",{p_cuil:state.user.cuil,p_dni:dni}).then(function(r){
+  if(!r||!r.token)throw new Error("Sin token");
+  TOK_META[dni]={token:String(r.token),vence:Date.now()+(+r.vence_en||TOKEN_SECS)*1000};
+  delete TOK_P[dni];return TOK_META[dni].token;
+ },function(e){delete TOK_P[dni];throw e});
+ TOK_P[dni]=pr;return pr}
+function paintToken(){var t=$("#tk");if(!t||!state.user||state.user.rol!=="afiliado")return;var p=FAMILY[state.who],m=TOK_META[p.af],r=m?Math.max(0,Math.floor((m.vence-Date.now())/1000)):restan();
+ tok(p.af).then(function(c){var e=$("#tk");if(e&&FAMILY[state.who]===p)e.textContent=c.slice(0,3)+" "+c.slice(3)}).catch(function(){var e=$("#tk");if(e&&FAMILY[state.who]===p)e.textContent="—"});
+ $("#tb").style.width=Math.max(0,Math.min(100,(r/TOKEN_SECS)*100))+"%";$("#ts").textContent="Se renueva en "+Math.floor(r/60)+":"+pad(r%60)}
 function saveFile(name,blob){
  var fb=function(){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()};
  if(window.claude&&claude.use){claude.use("downloads").then(function(d){if(d)d.save({filename:name,data:blob}).catch(function(){});else fb()}).catch(fb)}else fb()}
@@ -264,7 +270,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
   }).catch(function(e){state.cargandoAdm=false;state.admPadronErr="No se pudo cargar el padrón: "+(e&&e.message?e.message:e);render()});
   return}
  render()}
-function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
+function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;TOK_META={};TOK_P={};state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
 
 // ——— Afiliado ———
 function credView(){return credBase()+telCard()+notifCard()}
@@ -274,7 +280,7 @@ function credBase(){var g=state.user.cuil,p=FAMILY[state.who],c=CRED[g],ok=vigen
  if(!ok){return h+`<div class="card"><span class="pill bad">Credencial no vigente</span><p>La credencial vence el día 11 de cada mes y se genera de nuevo sola cuando tu empleador presenta la declaración jurada con aportes.</p><button class="btn ghost" data-goto="aportes">Ver mis aportes</button></div>`}
  var txt=`Credencial digital Os\n${p.n}\nN.º de afiliado: ${p.af}\nVigente hasta: ${fechaDe(c.vence)}\nCredencial N.º ${serial(p,c)}`;
  h+=`<div class="card"><span class="pill ok">Vigente</span><div class="mute" style="margin-top:6px">Generada el ${fechaDe(c.gen)}. Vence el día 11 y se renueva sola con la próxima DDJJ con aportes.</div><button class="btn" id="dl">Descargar credencial</button><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Enviar por WhatsApp</a></div>`;
- h+=`<div class="card"><h2>Token de validación</h2><div class="mute">Dictalo en el consultorio o la farmacia. Dura 5 minutos.</div><div class="token" id="tk"></div><div class="bar"><i id="tb"></i></div><div class="mute" id="ts" style="margin-top:6px"></div></div>`;
+ h+=`<div class="card"><h2>Token de validación</h2><div class="mute">Dictalo en el consultorio o la farmacia. Dura 10 minutos.</div><div class="token" id="tk"></div><div class="bar"><i id="tb"></i></div><div class="mute" id="ts" style="margin-top:6px"></div></div>`;
  return h}
 function descargar(){var p=FAMILY[state.who],c=CRED[state.user.cuil];if(!c)return;
  var cv=document.createElement("canvas");cv.width=900;cv.height=560;var x=cv.getContext("2d"),F="Figtree,Arial,sans-serif";
@@ -316,7 +322,7 @@ function formView(){var ad=state.user.rol==="admin",g=state.user.cuil,h="",rec=E
 
 // ——— Prestador (sin datos de F.931 ni de aportes) ———
 function pvalView(){var r=state.val;
- return `<div class="card"><h2>Validar afiliado</h2><div class="mute">Pedile al afiliado su DNI y el token de 6 dígitos de su credencial. El token dura 5 minutos.</div><label for="vd">DNI</label><input id="vd" inputmode="numeric" placeholder="12345678" value="${esc(state.pv.vd||"")}"><label for="vt">Token</label><input id="vt" inputmode="numeric" maxlength="8" placeholder="000 000" value="${esc(state.pv.vt||"")}"><button class="btn" id="vgo">Validar</button></div>`+(r?`<div class="card"><span class="pill ${r.k}">${r.l||(r.k==="ok"?"Habilitado":"No habilitado")}</span><p>${r.t}</p>${r.hint?`<div class="note">${r.hint}</div>`:""}${r.m?`<div class="row"><div><b>${esc(r.m.n)}</b><span class="mute">${r.m.rel} · DNI ${r.m.dni}</span></div></div>`:""}</div>`:"")}
+ return `<div class="card"><h2>Validar afiliado</h2><div class="mute">Pedile al afiliado su DNI y el token de 6 dígitos de su credencial. El token dura 10 minutos.</div><label for="vd">DNI</label><input id="vd" inputmode="numeric" placeholder="12345678" value="${esc(state.pv.vd||"")}"><label for="vt">Token</label><input id="vt" inputmode="numeric" maxlength="8" placeholder="000 000" value="${esc(state.pv.vt||"")}"><button class="btn" id="vgo">Validar</button></div>`+(r?`<div class="card"><span class="pill ${r.k}">${r.l||(r.k==="ok"?"Habilitado":"No habilitado")}</span><p>${r.t}</p>${r.hint?`<div class="note">${r.hint}</div>`:""}${r.m?`<div class="row"><div><b>${esc(r.m.n)}</b><span class="mute">${r.m.rel} · DNI ${r.m.dni}</span></div></div>`:""}</div>`:"")}
 function pautView(){var pp0=prest(state.user.cuit);return avisosCard("prestador")+((pp0&&!pp0.aut)?pautOff():pautOn())}
 function pautOn(){var me=state.user.cuit,l=PEND.filter(function(a){return visiblePrest(a,me)});
  return `<div class="card"><h2>Pedido de autorización</h2><div class="mute">Solo se puede pedir para afiliados habilitados, con la credencial vigente.</div>${pedidoForm()}<button class="btn" id="p-send">Enviar solicitud</button></div><div class="card"><h2>Mis solicitudes</h2>${l.length?l.map(function(a){return tickRow(a)}).join(""):'<div class="mute">Todavía no enviaste solicitudes.</div>'}</div>`}
@@ -796,7 +802,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.07",APP_NOVEDADES=["Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.08",APP_NOVEDADES=["El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -1013,16 +1019,24 @@ document.addEventListener("click",function(e){
  if(d.fdel){state.fdel=d.fdel;render();return}
  if(d.fcan){state.fdel="";render();return}
  if(d.fdel2){FORMS=FORMS.filter(function(x){return String(x.id)!==d.fdel2});state.fdel="";save();render();return}
- if(id==="vgo"){var dn=$("#vd").value.replace(/\D/g,""),tk=$("#vt").value.replace(/\D/g,""),m=TODOS.filter(function(f){return f.af===dn})[0];
-  if(!m&&!PADRON.length){state.val={k:"warn",l:"Padrón sin cargar",t:"En este dispositivo no está cargado el padrón. La validación de credenciales funciona en el dispositivo donde ingresó el administrador."};render();return}
-  if(!m){state.val={k:"bad",l:"No encontrado",t:"No encontramos un afiliado con ese DNI. Escribí solo el DNI, no el CUIL."};render();return}
-  if(!CRED[m.g]){state.val={k:"warn",l:"Sin datos de aportes",t:"Este dispositivo no tiene la credencial de ese afiliado. Consultá el estado en el acceso de administración."};render();return}
-  var w=ventana(),pr=[tok(dn,w)];if(TOKEN_SECS-restan()<60)pr.push(tok(dn,w-1));
-  Promise.all(pr).then(function(cs){
-   if(cs.indexOf(tk)<0)state.val={k:"bad",l:"Token incorrecto",t:"El token no coincide o ya venció. Pedile al afiliado el código que ve ahora en su credencial.",hint:"Solo para la demo: el código vigente de este afiliado es "+cs[0].slice(0,3)+" "+cs[0].slice(3)+".",m:m};
-   else if(!vigente(m.g))state.val={k:"bad",l:"No habilitado",t:"Sin cobertura vigente: la credencial está vencida.",m:m};
-   else state.val={k:"ok",t:"Cobertura vigente hasta el "+fechaDe(CRED[m.g].vence)+".",m:m};
-   render()});return}
+ if(id==="vgo"){var dn=$("#vd").value.replace(/\D/g,""),tk=$("#vt").value.replace(/\D/g,"");
+  if(dn.length<7||tk.length!==6){state.val={k:"bad",l:"Revisá los datos",t:"Escribí el DNI y el token de 6 dígitos que muestra la credencial."};render();return}
+  state.pv.vd=dn;state.pv.vt=tk;
+  state.val={k:"warn",l:"Validando…",t:"Consultando el token con el servidor."};render();
+  sbRpc("os_validar_token",{p_dni:dn,p_token:tk,p_prestador:state.user.cuit}).then(function(r){
+   if(!r||!r.resultado){state.val={k:"bad",l:"No se pudo validar",t:"El servidor no respondió. Intentá de nuevo."};render();return}
+   var a=r.afiliado,m=a?{n:String(a.nombre||""),rel:REL[String(a.condicion||"").toUpperCase()]||"Familiar",dni:fmtDni(String(a.dni||"")),g:String(a.grupo||"")}:null;
+   if(r.resultado==="ok"){
+    var cr=m&&m.g?CRED[m.g]:null;
+    if(cr&&!vigente(m.g))state.val={k:"bad",l:"No habilitado",t:"Token válido, pero la credencial está vencida: sin cobertura vigente.",m:m};
+    else if(cr)state.val={k:"ok",l:"Habilitado",t:"Token válido. Cobertura vigente hasta el "+fechaDe(cr.vence)+".",m:m};
+    else state.val={k:"ok",l:"Token válido",t:"La identidad quedó validada. Este dispositivo no tiene los datos de aportes para confirmar la cobertura; consultala en Administración.",m:m};
+   }
+   else if(r.resultado==="token")state.val={k:"bad",l:"Token incorrecto",t:r.mensaje||"El token no coincide o ya venció. Pedile al afiliado el código que ve ahora en su credencial.",m:m};
+   else if(r.resultado==="bloqueado")state.val={k:"warn",l:"Esperá unos minutos",t:r.mensaje||"Demasiados intentos fallidos. Esperá unos minutos y volvé a intentar.",m:null};
+   else state.val={k:"bad",l:r.resultado==="no_encontrado"?"No encontrado":"No se pudo validar",t:r.mensaje||"Revisá el DNI y el token.",m:m};
+   render();
+  }).catch(function(e){state.val={k:"bad",l:"No se pudo validar",t:"No se pudo consultar el servidor: "+(e&&e.message?e.message:e)};render()});return}
  if(d.lrol){state.lrol=d.lrol;state.lu="";state.lp="";state.err="";state.pact=false;state.lok="";render();return}
  if(d.fill){e.preventDefault();var r=state.lrol;if(r==="auditor"){if(state.lastAud){state.lu=state.lastAud.u;state.lp=state.lastAud.p;state.err=""}else state.err="Ingresá el usuario y la clave que generó el administrador.";render();return}
   state.lu=r==="afiliado"?"":r==="prestador"?fmtCuil(state.lastPrest||""):"Adm";state.lp=r==="afiliado"?"":"";render();return}
