@@ -234,25 +234,23 @@ function sendAut(p){
 
 // ——— Ingreso ———
 function loginView(){if(state.lrol==="prestador"&&state.pact)return actView();return loginBase()}
-function loginBase(){var r=state.lrol,L={afiliado:["CUIL","N.º de afiliado (tu DNI)","Ingresar como afiliado"],prestador:["CUIT","Contraseña","Acceso de prestadores"],auditor:["Usuario","Contraseña","Acceso de auditoría"],admin:["Usuario","Contraseña","Acceso de administrador"]}[r];
- return `<div class="seg" role="group" aria-label="Tipo de acceso">${[["afiliado","Afiliado"],["prestador","Prestador"],["auditor","Auditoría"],["admin","Administrador"]].map(function(x){return `<button data-lrol="${x[0]}" aria-pressed="${r===x[0]}">${x[1]}</button>`}).join("")}</div><div class="card"><h2>${L[2]}</h2><label for="lu">${L[0]}</label><input id="lu" autocomplete="off" inputmode="${r==="afiliado"||r==="prestador"?"numeric":"text"}" value="${esc(state.lu)}"><label for="lp">${L[1]}</label><input id="lp" autocomplete="off" ${r==="afiliado"?'inputmode="numeric"':'type="password"'} value="${esc(state.lp)}">${state.err?`<p class="err">${state.err}</p>`:""}${state.verificando?'<p class="mute">Verificando con el servidor…</p>':""}<button class="btn" id="login">Ingresar</button>${state.lok?`<p style="color:var(--ok);font-weight:600">${state.lok}</p>`:""}${r==="prestador"?`<button class="btn ghost" data-pact="1">Primer ingreso: generar mi clave</button>`:""}<div class="note">${r==="admin"?"Administradores: Nolberto, Eduardo o Adm. Una sola clave para todos. ":""}${r==="auditor"?"El usuario y la clave de auditoría los carga el administrador. ":r==="prestador"?"El administrador te da de alta; la primera vez generás tu clave. ":""}<a href="#" data-fill="1">Cargar datos de prueba</a>. Acceso simulado: en la versión real, cada perfil se valida en un servidor.</div></div>`}
+function loginBase(){var r=state.lrol,L={afiliado:["CUIL","","Ingresar como afiliado"],prestador:["CUIT","Contraseña","Acceso de prestadores"],auditor:["Usuario","Contraseña","Acceso de auditoría"],admin:["Usuario","Contraseña","Acceso de administrador"]}[r];
+ return `<div class="seg" role="group" aria-label="Tipo de acceso">${[["afiliado","Afiliado"],["prestador","Prestador"],["auditor","Auditoría"],["admin","Administrador"]].map(function(x){return `<button data-lrol="${x[0]}" aria-pressed="${r===x[0]}">${x[1]}</button>`}).join("")}</div><div class="card"><h2>${L[2]}</h2><label for="lu">${L[0]}</label><input id="lu" autocomplete="off" inputmode="${r==="afiliado"||r==="prestador"?"numeric":"text"}" value="${esc(state.lu)}">${r!=="afiliado"?`<label for="lp">${L[1]}</label><input id="lp" autocomplete="off" type="password" value="${esc(state.lp)}">`:""}${state.err?`<p class="err">${state.err}</p>`:""}${state.verificando?'<p class="mute">Verificando con el servidor…</p>':""}<button class="btn" id="login">Ingresar</button>${state.lok?`<p style="color:var(--ok);font-weight:600">${state.lok}</p>`:""}${r==="prestador"?`<button class="btn ghost" data-pact="1">Primer ingreso: generar mi clave</button>`:""}<div class="note">${r==="admin"?"Administradores: Nolberto, Eduardo o Adm. Una sola clave para todos. ":""}${r==="auditor"?"El usuario y la clave de auditoría los carga el administrador. ":r==="prestador"?"El administrador te da de alta; la primera vez generás tu clave. ":""}${r==="afiliado"?`Ingresá con tu CUIL. En la pestaña siguiente vas a ver tu grupo familiar.`:`<a href="#" data-fill="1">Cargar datos de prueba</a>. Acceso simulado: en la versión real, cada perfil se valida en un servidor.`}</div></div>`}
 function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err="";state.user=null;
- if(r==="afiliado"&&!PADRON_ESTADO.completo){
-  var c0=u.replace(/\D/g,""),dn0=p.replace(/\D/g,"");
+ if(r==="afiliado"){
+  var c0=u.replace(/\D/g,"");
   if(!cuilOk(c0)){state.err="El CUIL no es válido. Revisá los 11 dígitos.";render();return}
-  if(!(ACCESO[c0]&&ACCESO[c0].indexOf(dn0)>-1)){
-  state.err="";state.verificando=true;render();
-  sbRpc("os_login_afiliado",{p_cuil:c0,p_dni:dn0}).then(function(res){
-   state.verificando=false;var rows=res&&res.grupo?res.grupo:(Array.isArray(res)?res:[]);
-   if(!rows.length){state.err="Ese DNI no está asociado a ese CUIL.";render();return}
-   cargarFilas(rows);state.lu=c0;state.lp=dn0;login()
-  }).catch(function(e){state.verificando=false;state.err="No se pudo verificar el ingreso: "+(e&&e.message?e.message:e);render()});
-  return}
- }
- if(r==="afiliado"){var c=u.replace(/\D/g,""),dn=p.replace(/\D/g,"");
-  if(!cuilOk(c))state.err="El CUIL no es válido. Revisá los 11 dígitos.";
-  else if(!ACCESO[c]||ACCESO[c].indexOf(dn)<0)state.err="Ese DNI no está asociado a ese CUIL.";
-  else{state.user={rol:r,cuil:c,dni:dn};FAMILY=TODOS.filter(function(f){return f.g===c});var ix=FAMILY.findIndex(function(f){return f.af===dn});state.who=ix<0?0:ix}}
+  if(!PADRON_ESTADO.completo&&!ACCESO[c0]){
+   state.err="";state.verificando=true;render();
+   sbRpc("os_login_afiliado",{p_cuil:c0}).then(function(res){
+    state.verificando=false;var rows=res&&res.grupo?res.grupo:(Array.isArray(res)?res:[]);
+    if(!rows.length){state.err="No encontramos ese CUIL en el padrón.";render();return}
+    cargarFilas(rows);state.lu=c0;login()
+   }).catch(function(e){state.verificando=false;var m=String(e&&e.message?e.message:e);state.err=/PGRST202|Could not find the function|404/.test(m)?"El servidor todavía no tiene habilitado el ingreso por CUIL. En Supabase → SQL Editor ejecutá 06_login_solo_cuil.sql y volvé a intentar.":"No se pudo verificar el ingreso: "+m;render()});
+   return}
+  if(!ACCESO[c0]){state.err="No encontramos ese CUIL en el padrón.";render();return}
+  state.user={rol:r,cuil:c0,dni:""};FAMILY=TODOS.filter(function(f){return f.g===c0});
+  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix}
  else if(r==="prestador"){var cu=u.replace(/\D/g,""),pp=prest(cu);if(!pp||!pp.h){state.err=pp?"Todavía no generaste tu clave. Tocá «Primer ingreso».":"Ese CUIT no está cargado como prestador. Pedile al administrador que te dé de alta."}else{var bt=$("#login");if(bt)bt.textContent="Verificando…";sha(cu+":"+p).then(function(h){if(h===pp.h)state.user={rol:r,cuit:cu};else state.err="Clave incorrecta. Si la olvidaste, pedile al administrador que la restablezca.";if(state.user){state.lp="";state.lok="";state.tab=TABS.prestador[0][0];buildNav()}render()});return}}
  else if(r==="auditor"){var uu=norm(u);sha(uu+":"+p).then(function(h){var au=AUDITORES.filter(function(x){return x.k===uu&&x.h===h})[0];if(au&&au.act)state.user={rol:r,n:au.n,u:au.k};else state.err=au?"Este acceso está desactivado. Consultá al administrador.":"Usuario o clave incorrectos. El usuario y la clave los carga el administrador.";if(state.user){state.lp="";state.tab=TABS.auditor[0][0];buildNav()}render()});return}
  else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash())state.user={rol:"admin",n:ad2.n,k:ad2.k};else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
@@ -727,7 +725,7 @@ var AL_F=[["ape","Apellidos"],["nom","Nombres"],["doc","Tipo y N.º de documento
 var REL_OP=[["CONYUGE","Cónyuge"],["HIJO","Hijo/a"],["OTRO","Otro familiar"]];
 function altaNueva(){return {t:{},e:{},f:[],pdf:null,rev:false,err:"",info:""}}
 function afAlta(){var h="",o=state.altaOk,a=state.alta;
- if(o)h+=`<div class="card"><span class="pill ok">Inscripción completada</span><p>${esc(o.n)} quedó dado de alta. Puede ingresar con su CUIL ${fmtCuil(o.cuil)} y su DNI ${fmtDni(o.dni)}.</p>${o.tel?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${o.tel}?text=${encodeURIComponent("Hola "+o.nom+", tu inscripción en Os fue completada. Ya podés ingresar a la aplicación con tu CUIL ("+fmtCuil(o.cuil)+") y tu DNI ("+fmtDni(o.dni)+") como número de afiliado.")}">Enviar WhatsApp: inscripción completada</a>`:`<div class="note">No se cargó un teléfono: no se puede avisar por WhatsApp. Se puede agregar editando el padrón más adelante.</div>`}<button class="btn ghost" data-altaokx="1">Cerrar</button></div>`;
+ if(o)h+=`<div class="card"><span class="pill ok">Inscripción completada</span><p>${esc(o.n)} quedó dado de alta. Puede ingresar con su CUIL ${fmtCuil(o.cuil)}.</p>${o.tel?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${o.tel}?text=${encodeURIComponent("Hola "+o.nom+", tu inscripción en Os fue completada. Ya podés ingresar a la aplicación con tu CUIL ("+fmtCuil(o.cuil)+").")}">Enviar WhatsApp: inscripción completada</a>`:`<div class="note">No se cargó un teléfono: no se puede avisar por WhatsApp. Se puede agregar editando el padrón más adelante.</div>`}<button class="btn ghost" data-altaokx="1">Cerrar</button></div>`;
  if(!a)return h+`<div class="card"><h2>Nueva afiliación</h2><div class="mute">Completá el formulario o subí el PDF de afiliación lleno: el sistema lo lee y vos revisás los datos antes de confirmar.</div><button class="btn" data-altanew="1">Completar el formulario</button><label for="alpdf" style="margin-top:12px">Leer un PDF de afiliación lleno</label><input id="alpdf" type="file" accept=".pdf,application/pdf"><div class="note">Se lee en este dispositivo. Si el PDF es una foto escaneada, el sistema no puede leerlo.</div></div>`;
  var inp=function(pre,k,lab,v,extra){return `<label for="${pre}${k}">${lab}</label><input id="${pre}${k}" autocomplete="off" value="${esc(v||"")}"${extra||""}>`};
  h+=`<div class="card"><h2>Nueva afiliación</h2>${a.info?`<p style="color:var(--ok);font-weight:600">${esc(a.info)}</p>`:""}${a.pdf?`<div class="note">PDF adjunto: ${esc(a.pdf.name)}. Se guarda en la carpeta del afiliado.</div>`:`<label for="alpdf">Leer un PDF de afiliación lleno (opcional)</label><input id="alpdf" type="file" accept=".pdf,application/pdf">`}</div>`;
