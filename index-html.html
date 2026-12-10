@@ -189,9 +189,218 @@ function nubeAdmin(fn,args){
 }
 function nubeAviso(){
  if(!nubeOk())return "";
- var m=CLOUD.error?String(CLOUD.error):(CLOUD.iniciado?"Prestadores y Nomenclador Os se guardan en el servidor y se ven en todos los dispositivos.":"Todavía no se publicó la primera carga de datos compartidos.");
- var pill=CLOUD.error?'<span class="pill bad">Revisar</span>':(CLOUD.iniciado?'<span class="pill ok">Activo</span>':'<span class="pill warn">Sin iniciar</span>');
+ var m=(CLOUD.error||P2.error)?String(CLOUD.error||P2.error):(P2.ok?"Prestadores, Nomenclador Os, pedidos, autorizaciones, facturación y auditoría se guardan en el servidor y se ven en todos los dispositivos.":(CLOUD.iniciado?"Falta habilitar en el servidor la parte de pedidos, facturación y auditoría.":"Todavía no se publicó la primera carga de datos compartidos."));
+ var pill=(CLOUD.error||P2.error)?'<span class="pill bad">Revisar</span>':(P2.ok?'<span class="pill ok">Activo</span>':(CLOUD.iniciado?'<span class="pill warn">Parcial</span>':'<span class="pill warn">Sin iniciar</span>'));
  return `<div class="card" style="padding:12px 14px"><div class="row" style="align-items:center"><div><b style="font-size:.95rem">Datos compartidos entre dispositivos</b><div class="mute">${esc(m)}</div></div>${pill}</div><div style="margin-top:8px"><button class="chip" data-nref="1">Actualizar ahora</button></div></div>`
+}
+// --- Datos compartidos - Parte 2: pedidos, facturacion y auditoria ---
+var P2={ok:false,cargando:false,error:"",pend:0,seen:{},seenAud:{},primera:{},localTs:0,sig:"",baseKey:"",baseLast:""};
+function p2Ident(){
+ var u=state.user;if(!u)return null;
+ if(u.rol==="admin"&&u.clave)return {p_clave:u.clave};
+ if(u.rol==="prestador"&&u.hash)return {p_cuit:u.cuit,p_hash:u.hash};
+ if(u.rol==="auditor"&&u.u&&u.hash)return {p_aud_user:u.u,p_aud_hash:u.hash};
+ if(u.rol==="afiliado"&&u.cuil)return {p_cuil:u.cuil};
+ return null
+}
+function p2Sig(){var u=state.user;if(!u)return "";if(u.rol==="admin")return "admin";if(u.rol==="prestador")return "prestador:"+u.cuit;if(u.rol==="auditor")return "auditor:"+u.u;if(u.rol==="afiliado")return "afiliado:"+u.cuil;return ""}
+function p2BaseCargar(){
+ var sg=p2Sig(),k=sg?"os-p2-base-v1:"+sg:"";
+ if(P2.sig===sg)return;
+ P2.sig=sg;P2.baseKey=k;P2.ok=false;P2.error="";P2.primera={};P2.seen={};P2.seenAud={};P2.baseLast="";P2.cargando=false;
+ if(!k)return;
+ try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P2.seen=o.seen;if(o&&o.seenAud&&typeof o.seenAud==="object")P2.seenAud=o.seenAud;P2.baseLast=localStorage.getItem(k)||""}catch(e){}
+}
+function p2BaseGuardar(){
+ if(!P2.baseKey)return;
+ try{var t=JSON.stringify({seen:P2.seen,seenAud:P2.seenAud});if(t!==P2.baseLast){localStorage.setItem(P2.baseKey,t);P2.baseLast=t}}catch(e){}
+}
+function p2Cols(){return [["pedidos",PEND],["facts",FACTS],["aud",AUD],["envios",ENVIOS],["notif",NOTIF]]}
+function p2Hash(s){s=String(s);var h=5381,i;for(i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return s.length+":"+(h>>>0).toString(36)}
+function p2Firma(x){try{return p2Hash(JSON.stringify(x))}catch(e){return "x"}}
+function p2Tam(x){try{return JSON.stringify(x).length}catch(e){return 1}}
+function p2Id(x){return x&&x.id!=null?String(x.id):""}
+function p2Key(t,id){return t+":"+String(id)}
+function p2Index(l){var m={};l.forEach(function(x){var k=p2Id(x);if(k)m[k]=x});return m}
+function p2Asignar(t,a){if(t==="pedidos")PEND=a;else if(t==="facts")FACTS=a;else if(t==="aud")AUD=a;else if(t==="envios")ENVIOS=a;else if(t==="notif")NOTIF=a}
+function p2Merge(t,l,srv,rol,prim){
+ var loc=p2Index(l),hecho={},out=[];
+ srv.forEach(function(row){
+  var id=p2Id(row);if(!id)return;hecho[id]=1;
+  var k=p2Key(t,id),L=loc[id],visto=P2.seen[k];
+  if(!L){out.push(row);P2.seen[k]=p2Firma(row);return}
+  if(prim){
+   if(visto==null||p2Firma(L)===visto){out.push(row);P2.seen[k]=p2Firma(row)}else out.push(L);
+   return
+  }
+  if(p2Firma(L)===visto){
+   if(visto!==p2Firma(row)){out.push(row);P2.seen[k]=p2Firma(row)}else out.push(L)
+  }else out.push(L)
+ });
+ l.forEach(function(L){
+  var id=p2Id(L);if(!id||hecho[id])return;
+  var k=p2Key(t,id);
+  if(P2.seen[k]!=null){
+   if(p2Firma(L)===P2.seen[k]){delete P2.seen[k];return}
+   if(rol!=="admin"){delete P2.seen[k];return}
+   out.push(L);return
+  }
+  out.push(L)
+ });
+ return out
+}
+function p2AudMerge(d){
+ if(!Array.isArray(d.auditores))return false;
+ var srv={},cambio=false;
+ d.auditores.forEach(function(a){var k=String(a.k||"");if(k)srv[k]={n:String(a.n||""),act:a.act!==false}});
+ var out=[];
+ AUDITORES.forEach(function(a){
+  var k=String(a.k||""),s=srv[k],f=p2Firma({n:a.n,act:a.act!==false});
+  if(s){
+   if(a.n!==s.n||a.act!==s.act){a.n=s.n;a.act=s.act;cambio=true}
+   a.v=2;
+   P2.seenAud[k]=p2Firma({n:a.n,act:a.act!==false});
+   delete srv[k];out.push(a)
+  }else if(P2.seenAud[k]!=null){
+   if(f===P2.seenAud[k]){delete P2.seenAud[k];cambio=true}
+   else out.push(a)
+  }else out.push(a)
+ });
+ Object.keys(srv).forEach(function(k){
+  out.push({n:srv[k].n,k:k,h:"",act:srv[k].act,v:2});
+  P2.seenAud[k]=p2Firma({n:srv[k].n,act:srv[k].act});cambio=true
+ });
+ if(p2Firma(AUDITORES)!==p2Firma(out))AUDITORES=out;
+ return cambio
+}
+function p2AudTocar(k){k=String(k||"");if(!k)return;delete P2.seenAud[k];p2BaseGuardar()}
+function p2Aplicar(d,silencioso){
+ if(!d||d.ok===false||!state.user)return false;
+ p2BaseCargar();
+ var rol=state.user.rol,adm=rol==="admin",prim=!P2.primera[rol],cambio=false;
+ var srv={pedidos:Array.isArray(d.pedidos)?d.pedidos:[],facts:Array.isArray(d.facts)?d.facts:[],aud:Array.isArray(d.aud)?d.aud:[],envios:Array.isArray(d.envios)?d.envios:[],notif:Array.isArray(d.notif)?d.notif:[]};
+ p2Cols().forEach(function(c){
+  var t=c[0],act=c[1],nuevo=p2Merge(t,act,srv[t],rol,prim);
+  if(p2Firma(act)!==p2Firma(nuevo)){p2Asignar(t,nuevo);cambio=true}
+ });
+ if(adm&&p2AudMerge(d))cambio=true;
+ P2.primera[rol]=true;P2.ok=true;
+ p2BaseGuardar();
+ if(cambio){window._nube=true;try{save()}catch(e){}window._nube=false;if(!silencioso)try{render()}catch(e){}}
+ try{p2Programar()}catch(e){}
+ return cambio
+}
+function p2Cargar(silencioso){
+ if(!nubeOk())return Promise.resolve(false);
+ p2BaseCargar();
+ if(!P2.baseKey||P2.cargando||P2.pend)return Promise.resolve(false);
+ if(!silencioso&&Date.now()-(P2.localTs||0)<3000)return Promise.resolve(false);
+ var id=p2Ident();if(!id)return Promise.resolve(false);
+ P2.cargando=true;
+ var sg=P2.sig;
+ var malo=function(m){return /PGRST202|Could not find the function|schema cache|404/.test(String(m||""))?"Falta habilitar la Parte 2 en el servidor: en Supabase SQL Editor ejecute 09_pedidos_facturacion.sql.":String(m||"No se pudo leer.")};
+ return sbRpc("os_p2_leer",id).then(function(d){
+  if(sg!==P2.sig)return false;
+  P2.cargando=false;
+  if(!d||d.ok===false){P2.error=(d&&d.mensaje)?malo(d.mensaje):"No se pudo leer.";return false}
+  P2.error="";P2.localTs=Date.now();
+  var c1=p2Aplicar(d,silencioso);
+  if((c1)&&!silencioso)try{render()}catch(e){}
+  return c1
+ },function(e){
+  if(sg!==P2.sig)return false;
+  P2.cargando=false;P2.error=malo(e&&e.message?e.message:e);
+  if(!silencioso)try{render()}catch(x){}
+  return false
+ })
+}
+function p2Dirty(){
+ p2BaseCargar();
+ var id=p2Ident();if(!id)return null;
+ var rol=state.user.rol,rows={},del={},hay=false;
+ p2Cols().forEach(function(c){
+  var t=c[0],arr=[],ids={};
+  c[1].forEach(function(x){
+   var k=p2Id(x);if(!k)return;ids[k]=1;
+   if(P2.seen[p2Key(t,k)]!==p2Firma(x))arr.push(x)
+  });
+  if(arr.length){rows[t]=arr;hay=true}
+  if(rol==="admin"){
+   var dl=[];
+   Object.keys(P2.seen).forEach(function(k){
+    if(k.indexOf(t+":")!==0)return;
+    var x=k.slice(t.length+1);
+    if(!ids[x])dl.push(isNaN(+x)?x:+x)
+   });
+   if(dl.length){del[t]=dl;hay=true}
+  }
+ });
+ if(rol==="admin"){
+  var ar=[],aks={};
+  AUDITORES.forEach(function(a){
+   var k=String(a.k||"");if(!k)return;aks[k]=1;
+   var f=p2Firma({n:a.n,act:a.act!==false});
+   if(P2.seenAud[k]!==f)ar.push({k:k,n:a.n,h:a.h||"",act:a.act!==false})
+  });
+  if(ar.length){rows.auditores=ar;hay=true}
+  var ad=[];
+  Object.keys(P2.seenAud).forEach(function(k){if(!aks[k])ad.push(k)});
+  if(ad.length){del.auditores=ad;hay=true}
+ }
+ return hay?{rows:rows,del:del}:null
+}
+function p2Empujar(){
+ P2.pend=0;
+ p2BaseCargar();
+ if(!P2.ok||!P2.primera[state.user&&state.user.rol])return;
+ var id=p2Ident();if(!id)return;
+ var d=p2Dirty();if(!d)return;
+ var cola=[];
+ Object.keys(d.rows).forEach(function(t){
+  var arr=d.rows[t],ch=[],tam=0;
+  arr.forEach(function(x){
+   var n=p2Tam(x);
+   if(ch.length&&tam+n>800000){cola.push({t:t,arr:ch});ch=[];tam=0}
+   ch.push(x);tam+=n
+  });
+  if(ch.length)cola.push({t:t,arr:ch})
+ });
+ var i=0;
+ var final=function(ok){if(ok){P2.ok=true;P2.error="";P2.localTs=Date.now();p2BaseGuardar();setTimeout(function(){p2Cargar(true)},900)}};
+ var borrar=function(){
+  if(!d.del||!Object.keys(d.del).length){final(true);return}
+  sbRpc("os_p2_sync",Object.assign({},id,{p_rows:{},p_del:d.del})).then(function(r){
+   if(r&&r.ok){
+    Object.keys(d.del).forEach(function(t){
+     d.del[t].forEach(function(x){
+      if(t==="auditores")delete P2.seenAud[String(x)];
+      else delete P2.seen[p2Key(t,x)]
+     })
+    });final(true)
+   }else{P2.error=(r&&r.mensaje)||"No se pudo guardar.";final(false)}
+  },function(e){P2.error=String(e&&e.message?e.message:e);final(false)})
+ };
+ var next=function(){
+  if(i>=cola.length){borrar();return}
+  var q=cola[i++],payload={};payload[q.t]=q.arr;
+  sbRpc("os_p2_sync",Object.assign({},id,{p_rows:payload,p_del:null})).then(function(r){
+   if(r&&r.ok){
+    q.arr.forEach(function(x){
+     if(q.t==="auditores")P2.seenAud[String(x.k)]=p2Firma({n:x.n,act:x.act!==false});
+     else{var k=p2Id(x);if(k)P2.seen[p2Key(q.t,k)]=p2Firma(x)}
+    });
+    p2BaseGuardar();next()
+   }else{P2.error=(r&&r.mensaje)||"No se pudo guardar.";final(false)}
+  },function(e){P2.error=String(e&&e.message?e.message:e);final(false)})
+ };
+ next()
+}
+function p2Programar(){
+ if(window._nube||!nubeOk()||!p2Ident())return;
+ p2BaseCargar();
+ if(!P2.ok||!P2.primera[state.user&&state.user.rol])return;
+ if(P2.pend)clearTimeout(P2.pend);
+ P2.pend=setTimeout(p2Empujar,1800)
 }
 function cargarFilas(rows){PADRON=rows.map(mapAfiliado).filter(function(x){return x.c&&x.n});buildPadron();return PADRON.length}
 function buscarDni(dni){var f=TODOS.filter(function(x){return x.af===dni})[0];if(f)return Promise.resolve(f);
@@ -250,7 +459,7 @@ var TIPOS_AUT=["Consulta","Estudio de diagnóstico","Cirugía o internación","M
 var EST={anu:["gris","Anulada"],pend:["warn","En análisis"],ok:["ok","Autorizada"],obs:["warn","Observada"],bad:["bad","Rechazada"]};
 var TABS={
  afiliado:[["cred","🪪","Credencial"],["aportes","📋","Aportes"],["cart","🩺","Cartilla"],["autos","✅","Autorizaciones"],["form","📝","Formularios"]],
- prestador:[["pval","✔️","Validar afiliado"],["paut","📄","Autorizaciones"],["pfpen","⏳","Pendiente de facturación"],["pfac","💲","Facturación"],["pnomen","🧾","Nomenclador Os"],["pmine","🏥","Mi nomenclador"]],
+ prestador:[["pval","✔️","Validar afiliado"],["paut","📄","Autorizaciones"],["pfpen","⏳","Pendiente de facturación"],["pfac","💲","Facturación"],["pmine","🏥","Mi nomenclador"]],
  auditor:[["apen","⏳","Pendientes"],["pfad","💲","Pend. facturación"],["ahis","📚","Historial médico"]],
  admin:[["panel","📊","Panel"],["afil","👥","Afiliados"],["tram","✅","Autorizaciones"],["pfad","⏳","Pend. facturación"],["ddjj","📋","DDJJ 931"],["form","📝","Formularios"],["audi","🔑","Auditores"],["prov","🏥","Prestadores"],["admn","🔐","Administradores"],["nomen","🧾","Nomenclador Os"]]};
 // Datos que se generan durante la demo
@@ -343,10 +552,10 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
    return}
   if(!ACCESO[c0]){state.err="No encontramos ese CUIL en el padrón.";render();return}
   state.user={rol:r,cuil:c0,dni:""};FAMILY=TODOS.filter(function(f){return f.g===c0});
-  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix}
+  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix;p2Cargar(true)}
  else if(r==="prestador"){var cu=u.replace(/\D/g,""),pp=prest(cu),bt=$("#login");if(bt)bt.textContent="Verificando…";
   sha(cu+":"+p).then(function(h){
-   var fin=function(user){if(user){state.user=user;state.lp="";state.lok="";state.tab=TABS.prestador[0][0];buildNav();render();nubeCargar(true)}else render()};
+   var fin=function(user){if(user){state.user=user;state.lp="";state.lok="";state.tab=TABS.prestador[0][0];buildNav();render();nubeCargar(true);p2Cargar(true)}else render()};
    if(pp&&pp.h&&h===pp.h){fin({rol:r,cuit:cu,hash:h});return}
    if(!nubeOk()){state.err=(pp&&!pp.h)?"Todavía no generaste tu clave. Tocá «Primer ingreso».":"Ese CUIT no está cargado como prestador. Pedile al administrador que te dé de alta.";render();return}
    sbRpc("os_prestador_login",{p_cuit:cu,p_hash:h}).then(function(res){
@@ -357,8 +566,21 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
     state.err=(pp&&pp.h)?"Clave incorrecta. Si la olvidaste, pedile al administrador que la restablezca.":(/PGRST202|Could not find the function|404/.test(m)?"El servidor todavía no tiene habilitados los prestadores compartidos. En Supabase → SQL Editor ejecutá 08_prestadores_nomenclador.sql y volvé a intentar.":"No se pudo verificar el ingreso: "+m);render()
    })
   });return}
- else if(r==="auditor"){var uu=norm(u);sha(uu+":"+p).then(function(h){var au=AUDITORES.filter(function(x){return x.k===uu&&x.h===h})[0];if(au&&au.act)state.user={rol:r,n:au.n,u:au.k};else state.err=au?"Este acceso está desactivado. Consultá al administrador.":"Usuario o clave incorrectos. El usuario y la clave los carga el administrador.";if(state.user){state.lp="";state.tab=TABS.auditor[0][0];buildNav()}render()});return}
- else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
+ else if(r==="auditor"){var uu=norm(u);sha(uu+":"+p).then(function(h){
+  var fin=function(user){state.user=user;state.lp="";state.tab=TABS.auditor[0][0];buildNav();p2Cargar(true);render()};
+  var au=AUDITORES.filter(function(x){return x.k===uu&&x.h===h})[0];
+  var malo=function(m){state.err=m;render()};
+  var local=function(){
+   if(au&&au.act){fin({rol:r,n:au.n,u:au.k,hash:h});return}
+   malo(au?"Este acceso esta desactivado. Consulte al administrador.":"Usuario o clave incorrectos. El usuario y la clave los carga el administrador.")
+  };
+  if(!nubeOk()){local();return}
+  sbRpc("os_auditor_login",{p_user:uu,p_hash:h}).then(function(res){
+   if(res&&res.ok&&res.auditor){var a=res.auditor,ex=AUDITORES.filter(function(x){return x.k===a.k})[0];if(ex){ex.n=a.n;ex.h=h;ex.act=true;ex.v=2}else AUDITORES.push({n:a.n,k:a.k,h:h,act:true,v:2});save();fin({rol:r,n:a.n,u:a.k,hash:h});return}
+   if(res&&res.ok===false){malo(String(res.mensaje||"Usuario o clave incorrectos."));return}
+   local()
+  },function(e){var m=String(e&&e.message?e.message:e);if(/PGRST202|Could not find the function|schema cache|404/.test(m)){local();return}malo("No se pudo verificar el ingreso: "+m)})
+ });return} else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true);p2Cargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
  if(state.user){state.lp="";state.tab=TABS[r][0][0];buildNav()}
  if(state.user&&state.user.rol==="admin"&&!PADRON_ESTADO.completo&&sbCfg().url){
   state.admPadronErr="";state.cargandoAdm=true;render();
@@ -495,7 +717,7 @@ function sha(t){var fb="p:"+t;if(!(window.crypto&&crypto.subtle&&window.TextEnco
  return new Promise(function(ok){var done=false,fin=function(v){if(!done){done=true;ok(v)}};setTimeout(function(){fin(fb)},4000);
   try{crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){fin(Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join(""))},function(){fin(fb)})}catch(e){fin(fb)}})}
 var KEY="os-demo-v1";
-function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
 function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){TEL=s.TEL||{};NOTIF=s.NOTIF||[];SEEDED=s.SEEDED||[];FORMS=s.FORMS||[];FACTS=s.FACTS||[];NOM=s.NOM||NOM;PRESTADORES=s.PRESTADORES||[];AUDITORES=s.AUDITORES||[];AUDITORES.forEach(function(x){if(!x.k){x.k=norm(x.n);x.v=1}});DDJJ=s.DDJJ||{};CRED=s.CRED||{};PEND=s.PEND||[];AUD=s.AUD||[];ENV=s.ENV||[];ALTAS=s.ALTAS||[];ALTAS.forEach(function(r){if(!PADRON.some(function(x){return x.c===r.c}))PADRON.push(r)});DOCS=s.DOCS||{};REINT=s.REINT||[];MOVS=s.MOVS||[];CHEQ=s.CHEQ||[];CONC=s.CONC||{};ENVIOS=s.ENVIOS||[];ADMKEY=s.ADMKEY||"";ADMTEL=s.ADMTEL||{};ADMPROP=s.ADMPROP||[];ADMAV=s.ADMAV||[];PUBCFG=s.PUBCFG||{};ACTLOG=s.ACTLOG||[];migrar();buildPadron()}}catch(e){}}
 function genClave(){var a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",s="",b=new Uint32Array(8),i;if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);else for(i=0;i<8;i++)b[i]=Math.random()*4294967295;for(i=0;i<8;i++)s+=a[b[i]%a.length];return s}
 function audiView(){var k=state.audKey;
@@ -903,7 +1125,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.09",APP_NOVEDADES=["Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.11",APP_NOVEDADES=["Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -942,7 +1164,7 @@ function admView(){var me=state.user,a=state.adm,n=admConTel().length,pp=admPend
  return h}
 
 // ——— Navegación y render ———
-var VIEWS={afiliado:{cred:credView,aportes:aportesView,cart:cartView,autos:autosView,form:formView},prestador:{pval:pvalView,paut:pautView,pfpen:pfpenView,pfac:pfacView,pnomen:function(){return nomView(false)},pmine:mineView},auditor:{apen:apenView,pfad:pfadView,ahis:hisView},admin:{panel:panelView,afil:afilView,tram:tramView,pfad:pfadView,conc:concView,reint:reintView,ddjj:ddjjView,form:formView,audi:audiView,prov:provView,admn:admView,nomen:function(){return nomView(true)}}};
+var VIEWS={afiliado:{cred:credView,aportes:aportesView,cart:cartView,autos:autosView,form:formView},prestador:{pval:pvalView,paut:pautView,pfpen:pfpenView,pfac:pfacView,pnomen:mineView,pmine:mineView},auditor:{apen:apenView,pfad:pfadView,ahis:hisView},admin:{panel:panelView,afil:afilView,tram:tramView,pfad:pfadView,conc:concView,reint:reintView,ddjj:ddjjView,form:formView,audi:audiView,prov:provView,admn:admView,nomen:function(){return nomView(true)}}};
 function render(){renderBase();vozRender()}
 function renderBase(){clearTimeout(window._st);window._st=setTimeout(save,400);var v=$("#view");
  if(state.user&&state.user.rol==="prestador"&&!prest(state.user.cuit)){state.user=null;state.err="Tu acceso fue dado de baja. Consultá al administrador.";buildNav()}
@@ -971,12 +1193,12 @@ document.addEventListener("click",function(e){
   if(!an||!am){state.audErr="Completá el nombre y la clave.";render();return}
   if(am.length<6){state.audErr="La clave debe tener al menos 6 caracteres.";render();return}
   var ak=norm(an);if(AUDITORES.some(function(x){return x.k===ak})){state.audErr="Ya existe un auditor con ese nombre.";render();return}
-  sha(ak+":"+am).then(function(h){AUDITORES.push({n:an,k:ak,h:h,act:true,v:2});state.audKey={n:an,p:am};state.lastAud={u:an,p:am};state.audErr="";save();render()});return}
+  sha(ak+":"+am).then(function(h){AUDITORES.push({n:an,k:ak,h:h,act:true,v:2});p2AudTocar(ak);state.audKey={n:an,p:am};state.lastAud={u:an,p:am};state.audErr="";save();render()});return}
  if(d.aclave){state.aedit=d.aclave;state.anv="";render();return}
  if(d.aclaveno){state.aedit="";render();return}
  if(d.aclaveok){var ax=AUDITORES.filter(function(x){return x.k===d.aclaveok})[0],nv=state.anv||"",er2=$("#aerr2");
   if(nv.length<6){if(er2)er2.textContent="La clave debe tener al menos 6 caracteres.";return}
-  if(ax)sha(ax.k+":"+nv).then(function(h){ax.h=h;ax.v=2;state.aedit="";state.audKey={n:ax.n,p:nv};state.lastAud={u:ax.n,p:nv};save();render()});return}
+  if(ax)sha(ax.k+":"+nv).then(function(h){ax.h=h;ax.v=2;p2AudTocar(ax.k);state.aedit="";state.audKey={n:ax.n,p:nv};state.lastAud={u:ax.n,p:nv};save();render()});return}
  if(d.aact){AUDITORES.forEach(function(x){if(x.k===d.aact)x.act=!x.act});save();render();return}
  if(id==="prov-new"){var pf=state.pf,pc=(pf.pcuit||"").replace(/\D/g,""),pn=(pf.pnom||"").trim(),pe=(pf.pesp||"").trim(),pl=(pf.ploc||"").trim(),pt=(pf.ptel||"").trim();
   if(!cuilOk(pc)){state.provErr="El CUIT no es válido. Revisá los 11 dígitos.";render();return}
@@ -1071,7 +1293,7 @@ document.addEventListener("click",function(e){
   if(po){var old=po.cuit;po.cuit=nc;po.tel=(state.pce.tel||"").trim();po.tipo=state.pce.tipo||"clinica";PEND.forEach(function(a){if(a.p===old)a.p=nc});FACTS.forEach(function(f){if(f.c===old)f.c=nc});if(state.pnomSel===old)state.pnomSel=nc;nubeAdmin("os_admin_prestador_editar",{p_cuit:old,p_nuevo_cuit:nc,p_tel:po.tel,p_tipo:po.tipo})}
   state.pcedit="";save();render();return}
  if(d.cedit){var pe2=pcl(state.user.cuit);if(pe2&&pe2.nomUpd!==mesAct()){state.cu={name:"Modificación directa en el panel",kind:"manual",ed:{}};render()}return}
- if(d.nref){CLOUD.error="";CLOUD.cargando=false;if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}nubeCargar().then(function(){render()},function(){render()});return}
+ if(d.nref){CLOUD.error="";CLOUD.cargando=false;P2.error="";P2.cargando=false;if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}if(P2.pend){clearTimeout(P2.pend);P2.pend=0}nubeCargar().then(function(){render()},function(){render()});p2Cargar();return}
  if(d.notif){var lg=pcl(state.user.cuit).nomLog[0];if(lg){lg.notif=true;save()}return}
  if(d.gonom){state.pnomSel=d.gonom;setTab("prov");return}
  if(d.pnom){state.pnomSel=d.pnom;render();window.scrollTo(0,0);return}
@@ -1245,15 +1467,15 @@ setTimeout(function(){nubeCargar(true)},700);
 setInterval(function(){if(state.user&&state.tab==="cred")paintToken()},1000);
 setInterval(function(){
  try{
-  if(!state.user||!CLOUD.ok)return;
+  if(!state.user)return;
   if(Date.now()-(CLOUD.localTs||0)<5000)return;
   var ae=document.activeElement;
   if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName||""))return;
-  nubeCargar()
+  nubeCargar();p2Cargar()
  }catch(e){}
 },15000);
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&CLOUD.ok&&Date.now()-(CLOUD.localTs||0)>3000)nubeCargar()});
-window.addEventListener("focus",function(){if(state.user&&CLOUD.ok&&Date.now()-(CLOUD.localTs||0)>3000)nubeCargar()});
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar()}});
+window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar()}});
 
 </script>
 </body>
