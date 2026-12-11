@@ -189,9 +189,10 @@ function nubeAdmin(fn,args){
 }
 function nubeAviso(){
  if(!nubeOk())return "";
- var rol=state.user?state.user.rol:"",p3on=!!p3Ident()&&rol!=="auditor",err=CLOUD.error||P2.error||P3.error;
- var m=err?String(err):(P2.ok&&(!p3on||P3.ok)?"Prestadores, Nomenclador Os, pedidos, autorizaciones, facturación, auditoría, DDJJ y credenciales se guardan en el servidor y se ven en todos los dispositivos.":(p3on&&P2.ok&&!P3.ok?"Falta habilitar en el servidor la parte de DDJJ y credenciales.":(CLOUD.iniciado?"Falta habilitar en el servidor la parte de pedidos, facturación y auditoría.":"Todavía no se publicó la primera carga de datos compartidos.")));
- var pill=err?'<span class="pill bad">Revisar</span>':(P2.ok&&(!p3on||P3.ok)?'<span class="pill ok">Activo</span>':(CLOUD.iniciado?'<span class="pill warn">Parcial</span>':'<span class="pill warn">Sin iniciar</span>'));
+ var rol=state.user?state.user.rol:"",p3on=!!p3Ident()&&rol!=="auditor",p32on=p32Activo();
+ var p3ok=!p3on||P3.ok,p32ok=!p32on||P32.ok,err=CLOUD.error||P2.error||(p3on?P3.error:"")||(p32on?P32.error:"");
+ var m=err?String(err):(P2.ok&&p3ok&&p32ok?"Prestadores, Nomenclador Os, pedidos, autorizaciones, facturación, auditoría, DDJJ, credenciales y teléfonos se guardan en el servidor y se ven en todos los dispositivos.":(((p3on&&!P3.ok)||(p32on&&!P32.ok))?"Falta habilitar en el servidor la parte de DDJJ, credenciales o teléfonos.":(CLOUD.iniciado?"Falta habilitar en el servidor la parte de pedidos, facturación y auditoría.":"Todavía no se publicó la primera carga de datos compartidos.")));
+ var pill=err?'<span class="pill bad">Revisar</span>':(P2.ok&&p3ok&&p32ok?'<span class="pill ok">Activo</span>':(CLOUD.iniciado?'<span class="pill warn">Parcial</span>':'<span class="pill warn">Sin iniciar</span>'));
  return `<div class="card" style="padding:12px 14px"><div class="row" style="align-items:center"><div><b style="font-size:.95rem">Datos compartidos entre dispositivos</b><div class="mute">${esc(m)}</div></div>${pill}</div><div style="margin-top:8px"><button class="chip" data-nref="1">Actualizar ahora</button></div></div>`
 }
 // --- Datos compartidos - Parte 2: pedidos, facturacion y auditoria ---
@@ -556,6 +557,148 @@ function p3Credencial(cuil){
   return cr
  },function(){return null})
 }
+// --- Datos compartidos - Parte 3.2: telefonos ---
+var P32={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seenTel:{},seenAdm:{}};
+function p32Activo(){var u=state.user;return !!u&&(u.rol==="admin"||u.rol==="afiliado")}
+function p32Ident(){return p32Activo()?p3Ident():null}
+function p32Sig(){var u=state.user;if(!u)return "";if(u.rol==="admin")return "admin";if(u.rol==="afiliado")return "afiliado:"+u.cuil;if(u.rol==="prestador")return "prestador:"+u.cuit;if(u.rol==="auditor")return "auditor:"+(u.u||"");return ""}
+function p32BaseCargar(){
+ var sg=p32Sig(),k=sg?"os-p32-base-v1:"+sg:"";
+ if(P32.sig===sg)return;
+ if(P32.pend){clearTimeout(P32.pend);P32.pend=0}
+ P32.sig=sg;P32.baseKey=k;P32.ok=false;P32.error="";P32.primera={};P32.seenTel={};P32.seenAdm={};P32.baseLast="";P32.cargando=false;
+ if(!k)return;
+ try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seenTel&&typeof o.seenTel==="object")P32.seenTel=o.seenTel;if(o&&o.seenAdm&&typeof o.seenAdm==="object")P32.seenAdm=o.seenAdm;P32.baseLast=localStorage.getItem(k)||""}catch(e){}
+}
+function p32BaseGuardar(){
+ if(!P32.baseKey)return;
+ try{var t=JSON.stringify({seenTel:P32.seenTel,seenAdm:P32.seenAdm});if(t!==P32.baseLast){localStorage.setItem(P32.baseKey,t);P32.baseLast=t}}catch(e){}
+}
+function p32Aplicar(d,silencioso){
+ if(!d||d.ok===false||!state.user)return false;
+ p32BaseCargar();
+ if(!p32Activo()||!P32.baseKey){P32.ok=true;return false}
+ var rol=state.user.rol,prim=!P32.primera[rol],cambio=false;
+ var st=Array.isArray(d.tel)?d.tel:[],sa=Array.isArray(d.admtel)?d.admtel:[];
+ var vistosT={},vistosA={},miCu=p3Cuil(state.user.cuil);
+ st.forEach(function(row){
+  var cu=p3Cuil(row&&row.cuil);if(cu.length!==11)return;
+  if(rol==="afiliado"&&cu!==miCu)return;
+  vistosT[cu]=1;
+  var L=TEL[cu]||"",S=String(row.tel||""),seen=P32.seenTel[cu];
+  if(!L){if(S){TEL[cu]=S;cambio=true}if(S)P32.seenTel[cu]=p3Firma(S);else delete P32.seenTel[cu];return}
+  if(seen==null){
+   if(prim){
+    if(S!==L){if(S)TEL[cu]=S;else delete TEL[cu];cambio=true}
+    if(S)P32.seenTel[cu]=p3Firma(S);else delete P32.seenTel[cu];
+   }
+   return
+  }
+  if(p3Firma(L)===seen){
+   if(S!==L){if(S)TEL[cu]=S;else delete TEL[cu];cambio=true}
+   if(S)P32.seenTel[cu]=p3Firma(S);else delete P32.seenTel[cu];
+  }
+ });
+ Object.keys(TEL).forEach(function(k){
+  var cu=p3Cuil(k);if(cu.length!==11||vistosT[cu])return;
+  if(rol==="afiliado"&&cu!==miCu)return;
+  var visto=P32.seenTel[cu];
+  if(visto!=null&&p3Firma(TEL[k])===visto){delete TEL[k];cambio=true;delete P32.seenTel[cu]}
+ });
+ if(rol==="admin"){
+  sa.forEach(function(row){
+   var k=String(row&&row.k||"").toLowerCase();if(!k)return;vistosA[k]=1;
+   var L=ADMTEL[k]||"",S=String(row.tel||""),seen=P32.seenAdm[k];
+   if(!L){if(S){ADMTEL[k]=S;cambio=true}if(S)P32.seenAdm[k]=p3Firma(S);else delete P32.seenAdm[k];return}
+   if(seen==null){
+    if(prim){
+     if(S!==L){if(S)ADMTEL[k]=S;else delete ADMTEL[k];cambio=true}
+     if(S)P32.seenAdm[k]=p3Firma(S);else delete P32.seenAdm[k];
+    }
+    return
+   }
+   if(p3Firma(L)===seen){
+    if(S!==L){if(S)ADMTEL[k]=S;else delete ADMTEL[k];cambio=true}
+    if(S)P32.seenAdm[k]=p3Firma(S);else delete P32.seenAdm[k];
+   }
+  });
+  Object.keys(ADMTEL).forEach(function(k){
+   if(vistosA[k])return;
+   var visto=P32.seenAdm[k];
+   if(visto!=null&&p3Firma(ADMTEL[k])===visto){delete ADMTEL[k];cambio=true;delete P32.seenAdm[k]}
+  });
+ }
+ P32.ok=true;P32.primera[rol]=true;P32.error="";
+ p32BaseGuardar();
+ if(cambio){window._nube=true;try{save()}catch(e){}window._nube=false;if(!silencioso)try{render()}catch(e){}}
+ try{p32Programar()}catch(e){}
+ return cambio
+}
+function p32Cargar(silencioso){
+ if(!nubeOk())return Promise.resolve(false);
+ p32BaseCargar();
+ if(!P32.baseKey||P32.cargando||P32.pend)return Promise.resolve(false);
+ if(!silencioso&&Date.now()-(P32.localTs||0)<3000)return Promise.resolve(false);
+ var id=p32Ident();if(!id)return Promise.resolve(false);
+ P32.cargando=true;
+ var sg=P32.sig;
+ var malo=function(m){return /PGRST202|Could not find the function|schema cache|404/.test(String(m||""))?"Falta habilitar la Parte 3.2 en el servidor: en Supabase SQL Editor ejecute 11_telefonos.sql.":String(m||"No se pudo leer.")};
+ return sbRpc("os_p32_leer",id).then(function(d){
+  if(sg!==P32.sig)return false;
+  P32.cargando=false;
+  if(!d||d.ok===false){P32.error=(d&&d.mensaje)?malo(d.mensaje):"No se pudo leer.";return false}
+  var antesOk=P32.ok;
+  P32.error="";P32.localTs=Date.now();
+  var c1=p32Aplicar(d,silencioso);
+  if(c1||P32.ok!==antesOk)try{render()}catch(e){}
+  return c1
+ },function(e){
+  if(sg!==P32.sig)return false;
+  P32.cargando=false;P32.error=malo(e&&e.message?e.message:e);
+  try{render()}catch(x){}
+  return false
+ })
+}
+function p32Dirty(){
+ p32BaseCargar();
+ if(!p32Activo()||!P32.baseKey)return null;
+ var rol=state.user.rol,miCu=p3Cuil(state.user.cuil),tel=[],adm=[];
+ Object.keys(TEL).forEach(function(k){
+  var cu=p3Cuil(k);if(cu.length!==11)return;
+  if(rol==="afiliado"&&cu!==miCu)return;
+  var v=TEL[k];if(!v)return;
+  if(P32.seenTel[cu]!==p3Firma(v))tel.push({cuil:cu,tel:v});
+ });
+ if(rol==="admin"){
+  Object.keys(ADMTEL).forEach(function(k){
+   var v=ADMTEL[k];if(!v)return;
+   if(P32.seenAdm[k]!==p3Firma(v))adm.push({k:k,tel:v});
+  });
+ }
+ return (tel.length||adm.length)?{tel:tel,adm:adm}:null
+}
+function p32Empujar(){
+ P32.pend=0;
+ p32BaseCargar();
+ if(!P32.ok||!P32.primera[state.user&&state.user.rol]||!p32Activo())return;
+ var id=p32Ident();if(!id)return;
+ var d=p32Dirty();if(!d)return;
+ sbRpc("os_p32_sync",Object.assign({},id,{p_tel:d.tel,p_adm:d.adm})).then(function(r){
+  if(r&&r.ok){
+   d.tel.forEach(function(x){if(x.tel)P32.seenTel[x.cuil]=p3Firma(x.tel)});
+   d.adm.forEach(function(x){if(x.tel)P32.seenAdm[x.k]=p3Firma(x.tel)});
+   P32.ok=true;P32.error="";P32.localTs=Date.now();p32BaseGuardar();
+   setTimeout(function(){p32Cargar(true)},900)
+  }else{P32.error=(r&&r.mensaje)||"No se pudo guardar.";try{render()}catch(e){}}
+ },function(e){P32.error=String(e&&e.message?e.message:e);try{render()}catch(x){}})
+}
+function p32Programar(){
+ if(window._nube||!nubeOk()||!p32Ident()||!p32Activo())return;
+ p32BaseCargar();
+ if(!P32.ok||!P32.primera[state.user.rol])return;
+ if(P32.pend)clearTimeout(P32.pend);
+ P32.pend=setTimeout(p32Empujar,1800)
+}
 function cargarFilas(rows){PADRON=rows.map(mapAfiliado).filter(function(x){return x.c&&x.n});buildPadron();return PADRON.length}
 function buscarDni(dni){var f=TODOS.filter(function(x){return x.af===dni})[0];if(f)return Promise.resolve(f);
  if(!sbCfg().url)return Promise.resolve(null);
@@ -707,7 +850,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
    return}
   if(!ACCESO[c0]){state.err="No encontramos ese CUIL en el padrón.";render();return}
   state.user={rol:r,cuil:c0,dni:""};FAMILY=TODOS.filter(function(f){return f.g===c0});
-  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix;p2Cargar(true);p3Cargar(true)}
+  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix;p2Cargar(true);p3Cargar(true);p32Cargar(true)}
  else if(r==="prestador"){var cu=u.replace(/\D/g,""),pp=prest(cu),bt=$("#login");if(bt)bt.textContent="Verificando…";
   sha(cu+":"+p).then(function(h){
    var fin=function(user){if(user){state.user=user;state.lp="";state.lok="";state.tab=TABS.prestador[0][0];buildNav();render();nubeCargar(true);p2Cargar(true);p3Cargar(true)}else render()};
@@ -735,7 +878,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
    if(res&&res.ok===false){malo(String(res.mensaje||"Usuario o clave incorrectos."));return}
    local()
   },function(e){var m=String(e&&e.message?e.message:e);if(/PGRST202|Could not find the function|schema cache|404/.test(m)){local();return}malo("No se pudo verificar el ingreso: "+m)})
- });return} else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true);p2Cargar(true);p3Cargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
+ });return} else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true);p2Cargar(true);p3Cargar(true);p32Cargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
  if(state.user){state.lp="";state.tab=TABS[r][0][0];buildNav()}
  if(state.user&&state.user.rol==="admin"&&!PADRON_ESTADO.completo&&sbCfg().url){
   state.admPadronErr="";state.cargandoAdm=true;render();
@@ -747,7 +890,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
   return}
  if(state.user)nubeCargar(true);
  render()}
-function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;TOK_META={};TOK_P={};if(P3.pend){clearTimeout(P3.pend);P3.pend=0}state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
+function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;TOK_META={};TOK_P={};if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
 
 // ——— Afiliado ———
 function credView(){return credBase()+telCard()+notifCard()}
@@ -882,7 +1025,7 @@ function sha(t){var fb="p:"+t;if(!(window.crypto&&crypto.subtle&&window.TextEnco
  return new Promise(function(ok){var done=false,fin=function(v){if(!done){done=true;ok(v)}};setTimeout(function(){fin(fb)},4000);
   try{crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){fin(Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join(""))},function(){fin(fb)})}catch(e){fin(fb)}})}
 var KEY="os-demo-v1";
-function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar();p3Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar();p3Programar();p32Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
 function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){TEL=s.TEL||{};NOTIF=s.NOTIF||[];SEEDED=s.SEEDED||[];FORMS=s.FORMS||[];FACTS=s.FACTS||[];NOM=s.NOM||NOM;PRESTADORES=s.PRESTADORES||[];AUDITORES=s.AUDITORES||[];AUDITORES.forEach(function(x){if(!x.k){x.k=norm(x.n);x.v=1}});DDJJ=s.DDJJ||{};CRED=s.CRED||{};PEND=s.PEND||[];AUD=s.AUD||[];ENV=s.ENV||[];ALTAS=s.ALTAS||[];ALTAS.forEach(function(r){if(!PADRON.some(function(x){return x.c===r.c}))PADRON.push(r)});DOCS=s.DOCS||{};REINT=s.REINT||[];MOVS=s.MOVS||[];CHEQ=s.CHEQ||[];CONC=s.CONC||{};ENVIOS=s.ENVIOS||[];ADMKEY=s.ADMKEY||"";ADMTEL=s.ADMTEL||{};ADMPROP=s.ADMPROP||[];ADMAV=s.ADMAV||[];PUBCFG=s.PUBCFG||{};ACTLOG=s.ACTLOG||[];migrar();buildPadron()}}catch(e){}}
 function genClave(){var a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",s="",b=new Uint32Array(8),i;if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);else for(i=0;i<8;i++)b[i]=Math.random()*4294967295;for(i=0;i<8;i++)s+=a[b[i]%a.length];return s}
 function audiView(){var k=state.audKey;
@@ -1290,7 +1433,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.12",APP_NOVEDADES=["Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.13",APP_NOVEDADES=["Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -1459,7 +1602,7 @@ document.addEventListener("click",function(e){
   if(po){var old=po.cuit;po.cuit=nc;po.tel=(state.pce.tel||"").trim();po.tipo=state.pce.tipo||"clinica";PEND.forEach(function(a){if(a.p===old)a.p=nc});FACTS.forEach(function(f){if(f.c===old)f.c=nc});if(state.pnomSel===old)state.pnomSel=nc;nubeAdmin("os_admin_prestador_editar",{p_cuit:old,p_nuevo_cuit:nc,p_tel:po.tel,p_tipo:po.tipo})}
   state.pcedit="";save();render();return}
  if(d.cedit){var pe2=pcl(state.user.cuit);if(pe2&&pe2.nomUpd!==mesAct()){state.cu={name:"Modificación directa en el panel",kind:"manual",ed:{}};render()}return}
- if(d.nref){CLOUD.error="";CLOUD.cargando=false;P2.error="";P2.cargando=false;P3.error="";P3.cargando=false;P3.credCache={};if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}if(P2.pend){clearTimeout(P2.pend);P2.pend=0}if(P3.pend){clearTimeout(P3.pend);P3.pend=0}nubeCargar().then(function(){render()},function(){render()});p2Cargar();p3Cargar();return}
+ if(d.nref){CLOUD.error="";CLOUD.cargando=false;P2.error="";P2.cargando=false;P3.error="";P3.cargando=false;P3.credCache={};P32.error="";P32.cargando=false;if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}if(P2.pend){clearTimeout(P2.pend);P2.pend=0}if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}nubeCargar().then(function(){render()},function(){render()});p2Cargar();p3Cargar();p32Cargar();return}
  if(d.notif){var lg=pcl(state.user.cuit).nomLog[0];if(lg){lg.notif=true;save()}return}
  if(d.gonom){state.pnomSel=d.gonom;setTab("prov");return}
  if(d.pnom){state.pnomSel=d.pnom;render();window.scrollTo(0,0);return}
@@ -1643,11 +1786,11 @@ setInterval(function(){
   if(Date.now()-(CLOUD.localTs||0)<5000)return;
   var ae=document.activeElement;
   if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName||""))return;
-  nubeCargar();p2Cargar();p3Cargar()
+  nubeCargar();p2Cargar();p3Cargar();p32Cargar()
  }catch(e){}
 },15000);
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar()}});
-window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar()}});
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar()}});
+window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar()}});
 
 </script>
 </body>
