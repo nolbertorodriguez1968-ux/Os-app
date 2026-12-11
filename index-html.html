@@ -189,10 +189,10 @@ function nubeAdmin(fn,args){
 }
 function nubeAviso(){
  if(!nubeOk())return "";
- var rol=state.user?state.user.rol:"",p3on=!!p3Ident()&&rol!=="auditor",p32on=p32Activo();
- var p3ok=!p3on||P3.ok,p32ok=!p32on||P32.ok,err=CLOUD.error||P2.error||(p3on?P3.error:"")||(p32on?P32.error:"");
- var m=err?String(err):(P2.ok&&p3ok&&p32ok?"Prestadores, Nomenclador Os, pedidos, autorizaciones, facturación, auditoría, DDJJ, credenciales y teléfonos se guardan en el servidor y se ven en todos los dispositivos.":(((p3on&&!P3.ok)||(p32on&&!P32.ok))?"Falta habilitar en el servidor la parte de DDJJ, credenciales o teléfonos.":(CLOUD.iniciado?"Falta habilitar en el servidor la parte de pedidos, facturación y auditoría.":"Todavía no se publicó la primera carga de datos compartidos.")));
- var pill=err?'<span class="pill bad">Revisar</span>':(P2.ok&&p3ok&&p32ok?'<span class="pill ok">Activo</span>':(CLOUD.iniciado?'<span class="pill warn">Parcial</span>':'<span class="pill warn">Sin iniciar</span>'));
+ var rol=state.user?state.user.rol:"",p3on=!!p3Ident()&&rol!=="auditor",p32on=p32Activo(),p33on=p33Activo();
+ var p3ok=!p3on||P3.ok,p32ok=!p32on||P32.ok,p33ok=!p33on||P33.ok,err=CLOUD.error||P2.error||(p3on?P3.error:"")||(p32on?P32.error:"")||(p33on?P33.error:"");
+ var m=err?String(err):(P2.ok&&p3ok&&p32ok&&p33ok?"Prestadores, Nomenclador Os, pedidos, autorizaciones, facturación, auditoría, DDJJ, credenciales, teléfonos y formularios se guardan en el servidor y se ven en todos los dispositivos.":(((p3on&&!P3.ok)||(p32on&&!P32.ok)||(p33on&&!P33.ok))?"Falta habilitar en el servidor la parte de DDJJ, credenciales, teléfonos o formularios.":(CLOUD.iniciado?"Falta habilitar en el servidor la parte de pedidos, facturación y auditoría.":"Todavía no se publicó la primera carga de datos compartidos.")));
+ var pill=err?'<span class="pill bad">Revisar</span>':(P2.ok&&p3ok&&p32ok&&p33ok?'<span class="pill ok">Activo</span>':(CLOUD.iniciado?'<span class="pill warn">Parcial</span>':'<span class="pill warn">Sin iniciar</span>'));
  return `<div class="card" style="padding:12px 14px"><div class="row" style="align-items:center"><div><b style="font-size:.95rem">Datos compartidos entre dispositivos</b><div class="mute">${esc(m)}</div></div>${pill}</div><div style="margin-top:8px"><button class="chip" data-nref="1">Actualizar ahora</button></div></div>`
 }
 // --- Datos compartidos - Parte 2: pedidos, facturacion y auditoria ---
@@ -699,6 +699,212 @@ function p32Programar(){
  if(P32.pend)clearTimeout(P32.pend);
  P32.pend=setTimeout(p32Empujar,1800)
 }
+// --- Datos compartidos - Parte 3.3: formularios ---
+var P33={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seen:{},push:0,est:""};
+function p33Activo(){var u=state.user;return !!u&&(u.rol==="admin"||u.rol==="afiliado")}
+function p33Ident(){return p33Activo()?p3Ident():null}
+function p33Sig(){var u=state.user;if(!u)return "";if(u.rol==="admin")return "admin";if(u.rol==="afiliado")return "afiliado:"+u.cuil;if(u.rol==="prestador")return "prestador:"+u.cuit;if(u.rol==="auditor")return "auditor:"+(u.u||"");return ""}
+function p33BaseCargar(){
+ var sg=p33Sig(),k=sg?"os-p33-base-v1:"+sg:"";
+ if(P33.sig===sg)return;
+ if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
+ P33.sig=sg;P33.baseKey=k;P33.ok=false;P33.error="";P33.primera={};P33.seen={};P33.baseLast="";P33.cargando=false;P33.push=0;P33.est="";
+ if(!k)return;
+ try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P33.seen=o.seen;P33.baseLast=localStorage.getItem(k)||""}catch(e){}
+}
+function p33BaseGuardar(){
+ if(!P33.baseKey)return;
+ try{var t=JSON.stringify({seen:P33.seen});if(t!==P33.baseLast){localStorage.setItem(P33.baseKey,t);P33.baseLast=t}}catch(e){}
+}
+function p33Lista(tipo){return tipo==="forms"?FORMS:(tipo==="env"?ENV:p33DocsFilas())}
+function p33SetLista(tipo,a){if(tipo==="forms")FORMS=a;else if(tipo==="env")ENV=a;else p33DocsAplicar(a)}
+function p33DocsFilas(){var out=[];Object.keys(DOCS).forEach(function(d){var a=DOCS[d];if(Array.isArray(a)&&a.length)out.push({id:String(d),docs:a})});return out}
+function p33DocsAplicar(a){var o={};(a||[]).forEach(function(r){if(r&&r.id!=null&&Array.isArray(r.docs)&&r.docs.length)o[String(r.id)]=r.docs});DOCS=o}
+function p33Id(x){return x&&x.id!=null?String(x.id):""}
+function p33Clave(tipo,id){return tipo+":"+String(id)}
+function p33Firma(x){return p3Firma(x)}
+function p33FormSig(f){var d=String(f&&f.file&&f.file.data||"");return String(f&&f.n||"")+"|"+String(f&&f.file&&f.file.name||"")+"|"+d.length+"|"+d.slice(0,64)+"|"+d.slice(-64)}
+function p33Servidor(d){
+ var out={forms:[],env:[],docs:[]};
+ (Array.isArray(d&&d.rows)?d.rows:[]).forEach(function(r){
+  var tipo=String(r&&r.tipo||"");if(tipo!=="forms"&&tipo!=="env"&&tipo!=="docs")return;
+  var ps=Array.isArray(r.partes)?r.partes:[];
+  if(ps.length!==+r.total)return;
+  var txt="";try{txt=ps.join("")}catch(e){return}
+  var it=null;try{it=JSON.parse(txt)}catch(e){return}
+  if(!it||it.id==null)return;
+  out[tipo].push(it)
+ });
+ return out
+}
+function p33Aplicar(d,silencioso){
+ if(!d||d.ok===false||!state.user)return false;
+ p33BaseCargar();
+ if(!p33Activo()||!P33.baseKey){P33.ok=true;return false}
+ var rol=state.user.rol,adm=rol==="admin",prim=!P33.primera[rol],cambio=false;
+ var srv=p33Servidor(d),miCu=p3Cuil(state.user.cuil);
+ ["forms","env","docs"].forEach(function(tipo){
+  if(tipo==="docs"&&!adm)return;
+  var local0=p33Lista(tipo),loc={},res=[],hecho={};
+  local0.forEach(function(x){var id=p33Id(x);if(id)loc[id]=x});
+  srv[tipo].forEach(function(R){
+   var id=p33Id(R);if(!id)return;
+   if(tipo==="env"&&!adm&&p3Cuil(R.c)!==miCu)return;
+   hecho[id]=1;
+   var k=p33Clave(tipo,id),L=loc[id],visto=P33.seen[k];
+   if(!L){res.push(R);P33.seen[k]=p33Firma(R);return}
+   if(prim){
+    if(visto==null||p33Firma(L)===visto){res.push(R);P33.seen[k]=p33Firma(R)}else res.push(L);
+    return
+   }
+   if(p33Firma(L)===visto){
+    if(visto!==p33Firma(R)){res.push(R);P33.seen[k]=p33Firma(R)}else res.push(L)
+   }else res.push(L)
+  });
+  local0.forEach(function(L){
+   var id=p33Id(L);if(!id||hecho[id])return;
+   var k=p33Clave(tipo,id);
+   if(P33.seen[k]!=null){
+    if(p33Firma(L)===P33.seen[k]){delete P33.seen[k];return}
+    if(!adm){delete P33.seen[k];return}
+    res.push(L);return
+   }
+   res.push(L)
+  });
+  if(tipo==="forms"){
+   /* La ficha que viene incluida en la app se genera con un id distinto en
+      cada dispositivo. Se deja una sola copia (la del id menor) para que no
+      aparezca repetida. */
+   var g={},out=[];
+   res.forEach(function(f){
+    var key=p33FormSig(f);
+    if(!g[key]){g[key]=f;out.push(f);return}
+    var prev=g[key];
+    if(p33Id(f)<p33Id(prev)){var ix=out.indexOf(prev);if(ix>=0)out[ix]=f;g[key]=f}
+   });
+   res=out;
+  }
+  if(p33Firma(local0)!==p33Firma(res)){p33SetLista(tipo,res);cambio=true}
+ });
+ P33.ok=true;P33.primera[rol]=true;P33.error="";
+ p33BaseGuardar();
+ if(cambio){window._nube=true;try{save()}catch(e){}window._nube=false;if(!silencioso)try{render()}catch(e){}}
+ try{p33Programar()}catch(e){}
+ return cambio
+}
+function p33Dirty(){
+ p33BaseCargar();
+ if(!p33Activo()||!P33.baseKey)return null;
+ var rol=state.user.rol,adm=rol==="admin",miCu=p3Cuil(state.user.cuil),up=[],del=[];
+ [["forms",FORMS],["env",ENV],["docs",p33DocsFilas()]].forEach(function(c){
+  var tipo=c[0],arr=c[1],ids={};
+  if(tipo==="forms"&&!adm)return;
+  if(tipo==="docs"&&!adm)return;
+  arr.forEach(function(x){
+   var id=p33Id(x);if(!id)return;ids[id]=1;
+   if(tipo==="env"&&!adm&&p3Cuil(x.c)!==miCu)return;
+   if(P33.seen[p33Clave(tipo,id)]!==p33Firma(x))up.push({tipo:tipo,item:x})
+  });
+  if(adm){
+   Object.keys(P33.seen).forEach(function(k){
+    if(k.indexOf(tipo+":")!==0)return;
+    var id=k.slice(tipo.length+1);
+    if(!ids[id])del.push({tipo:tipo,id:id})
+   });
+  }
+ });
+ return (up.length||del.length)?{up:up,del:del}:null
+}
+function p33Trocear(s,n){var out=[],i=0;while(i<s.length){out.push(s.slice(i,i+n));i+=n}if(!out.length)out.push("");return out}
+function p33Subir(j,idf,cb){
+ var tipo=j.tipo,item=j.item,itid=p33Id(item),chs=[],json;
+ try{json=JSON.stringify(item)}catch(e){cb(false);return}
+ chs=p33Trocear(json,350000);
+ var total=chs.length,k=0,dueno=tipo==="env"?p3Cuil(item.c):(tipo==="docs"?p33Id(item):"");
+ var paso=function(){
+  var fin=(k===total-1);
+  sbRpc("os_p33_guardar",Object.assign({},idf,{p_tipo:tipo,p_id:itid,p_parte:k,p_total:total,p_dueno:dueno,p_data:chs[k],p_fin:fin})).then(function(r){
+   if(r&&r.ok){
+    if(fin){P33.seen[p33Clave(tipo,itid)]=p33Firma(item);p33BaseGuardar();cb(true)}
+    else{k++;paso()}
+   }else{P33.error=(r&&r.mensaje)||"No se pudo guardar el formulario.";try{render()}catch(e){}cb(false)}
+  },function(e){P33.error=String(e&&e.message?e.message:e);try{render()}catch(x){}cb(false)})
+ };
+ paso()
+}
+function p33Empujar(){
+ if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
+ p33BaseCargar();
+ if(!P33.ok||!P33.primera[state.user&&state.user.rol]||!p33Activo())return;
+ if(P33.push)return;
+ var idf=p33Ident();if(!idf)return;
+ var d=p33Dirty();if(!d)return;
+ P33.push=1;
+ var i=0,final=false;
+ var fin=function(ok){
+  if(!ok)final=true;
+  P33.push=0;
+  if(!final){P33.ok=true;P33.error="";P33.localTs=Date.now();p33BaseGuardar();setTimeout(function(){p33Cargar(true)},900)}
+  else try{render()}catch(e){}
+ };
+ var borrar=function(){
+  if(!d.del.length){fin(true);return}
+  var j=d.del.shift();
+  sbRpc("os_p33_borrar",Object.assign({},idf,{p_tipo:j.tipo,p_id:j.id})).then(function(r){
+   if(r&&r.ok){delete P33.seen[p33Clave(j.tipo,j.id)];p33BaseGuardar();borrar()}
+   else{P33.error=(r&&r.mensaje)||"No se pudo borrar el formulario.";fin(false)}
+  },function(e){P33.error=String(e&&e.message?e.message:e);fin(false)})
+ };
+ var next=function(){
+  if(i>=d.up.length){borrar();return}
+  p33Subir(d.up[i++],idf,function(ok){if(ok)next();else fin(false)})
+ };
+ next()
+}
+function p33EstadoFirma(d){var rows=Array.isArray(d&&d.rows)?d.rows:[];return rows.map(function(r){return String(r.tipo)+":"+String(r.id)+":"+String(r.total)+":"+String(r.actualizado)}).join("|")}
+function p33Cargar(silencioso){
+ if(!nubeOk())return Promise.resolve(false);
+ p33BaseCargar();
+ if(!P33.baseKey||P33.cargando||P33.pend||P33.push)return Promise.resolve(false);
+ if(!silencioso&&Date.now()-(P33.localTs||0)<3000)return Promise.resolve(false);
+ var id=p33Ident();if(!id)return Promise.resolve(false);
+ P33.cargando=true;
+ var sg=P33.sig;
+ var malo=function(m){return /PGRST202|Could not find the function|schema cache|404/.test(String(m||""))?"Falta habilitar la Parte 3.3 en el servidor: en Supabase SQL Editor ejecute 12_formularios.sql.":String(m||"No se pudo leer.")};
+ return sbRpc("os_p33_leer",Object.assign({},id,{p_solo:true})).then(function(e){
+  if(sg!==P33.sig)return false;
+  if(!e||e.ok===false){P33.cargando=false;P33.error=(e&&e.mensaje)?malo(e.mensaje):"No se pudo leer.";return false}
+  var est=p33EstadoFirma(e);
+  if(P33.ok&&P33.primera[state.user.rol]&&est===P33.est){P33.cargando=false;P33.localTs=Date.now();P33.error="";return false}
+  return sbRpc("os_p33_leer",id).then(function(d){
+   if(sg!==P33.sig)return false;
+   P33.cargando=false;
+   if(!d||d.ok===false){P33.error=(d&&d.mensaje)?malo(d.mensaje):"No se pudo leer.";return false}
+   var antesOk=P33.ok;
+   P33.error="";P33.localTs=Date.now();P33.est=est;
+   var c1=p33Aplicar(d,silencioso);
+   if(c1||P33.ok!==antesOk)try{render()}catch(e){}
+   return c1
+  },function(x){
+   if(sg!==P33.sig)return false;
+   P33.cargando=false;P33.error=malo(x&&x.message?x.message:x);
+   try{render()}catch(e){}
+   return false
+  })
+ },function(x){
+  if(sg!==P33.sig)return false;
+  P33.cargando=false;P33.error=malo(x&&x.message?x.message:x);
+  try{render()}catch(e){}
+  return false
+ })
+}
+function p33Programar(){
+ if(window._nube||!nubeOk()||!p33Ident()||!p33Activo())return;
+ p33BaseCargar();
+ if(!P33.ok||!P33.primera[state.user.rol])return;
+ if(P33.pend)clearTimeout(P33.pend);
+ P33.pend=setTimeout(p33Empujar,1800)
+}
 function cargarFilas(rows){PADRON=rows.map(mapAfiliado).filter(function(x){return x.c&&x.n});buildPadron();return PADRON.length}
 function buscarDni(dni){var f=TODOS.filter(function(x){return x.af===dni})[0];if(f)return Promise.resolve(f);
  if(!sbCfg().url)return Promise.resolve(null);
@@ -850,7 +1056,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
    return}
   if(!ACCESO[c0]){state.err="No encontramos ese CUIL en el padrón.";render();return}
   state.user={rol:r,cuil:c0,dni:""};FAMILY=TODOS.filter(function(f){return f.g===c0});
-  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix;p2Cargar(true);p3Cargar(true);p32Cargar(true)}
+  var ix=FAMILY.findIndex(function(f){return f.rel==="Titular"});state.who=ix<0?0:ix;p2Cargar(true);p3Cargar(true);p32Cargar(true);p33Cargar(true)}
  else if(r==="prestador"){var cu=u.replace(/\D/g,""),pp=prest(cu),bt=$("#login");if(bt)bt.textContent="Verificando…";
   sha(cu+":"+p).then(function(h){
    var fin=function(user){if(user){state.user=user;state.lp="";state.lok="";state.tab=TABS.prestador[0][0];buildNav();render();nubeCargar(true);p2Cargar(true);p3Cargar(true)}else render()};
@@ -878,7 +1084,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
    if(res&&res.ok===false){malo(String(res.mensaje||"Usuario o clave incorrectos."));return}
    local()
   },function(e){var m=String(e&&e.message?e.message:e);if(/PGRST202|Could not find the function|schema cache|404/.test(m)){local();return}malo("No se pudo verificar el ingreso: "+m)})
- });return} else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true);p2Cargar(true);p3Cargar(true);p32Cargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
+ });return} else{var ad2=admBuscar(u);if(ad2&&sha256js("os-admin:"+p)===admKeyHash()){state.user={rol:"admin",n:ad2.n,k:ad2.k,clave:p};nubeCargar(true);p2Cargar(true);p3Cargar(true);p32Cargar(true);p33Cargar(true)}else state.err="Usuario o clave incorrectos. Usuarios: Nolberto, Eduardo o Adm."}
  if(state.user){state.lp="";state.tab=TABS[r][0][0];buildNav()}
  if(state.user&&state.user.rol==="admin"&&!PADRON_ESTADO.completo&&sbCfg().url){
   state.admPadronErr="";state.cargandoAdm=true;render();
@@ -890,7 +1096,7 @@ function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err=
   return}
  if(state.user)nubeCargar(true);
  render()}
-function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;TOK_META={};TOK_P={};if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
+function logout(){try{speechSynthesis.cancel()}catch(e){}state.vozSig="";state.user=null;TOK_META={};TOK_P={};if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}if(P33.pend){clearTimeout(P33.pend);P33.pend=0}state.lu="";state.lp="";state.err="";state.val=null;state.res=null;state.cuil="";buildNav();render()}
 
 // ——— Afiliado ———
 function credView(){return credBase()+telCard()+notifCard()}
@@ -1025,7 +1231,7 @@ function sha(t){var fb="p:"+t;if(!(window.crypto&&crypto.subtle&&window.TextEnco
  return new Promise(function(ok){var done=false,fin=function(v){if(!done){done=true;ok(v)}};setTimeout(function(){fin(fb)},4000);
   try{crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){fin(Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join(""))},function(){fin(fb)})}catch(e){fin(fb)}})}
 var KEY="os-demo-v1";
-function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar();p3Programar();p32Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar();p3Programar();p32Programar();p33Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
 function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){TEL=s.TEL||{};NOTIF=s.NOTIF||[];SEEDED=s.SEEDED||[];FORMS=s.FORMS||[];FACTS=s.FACTS||[];NOM=s.NOM||NOM;PRESTADORES=s.PRESTADORES||[];AUDITORES=s.AUDITORES||[];AUDITORES.forEach(function(x){if(!x.k){x.k=norm(x.n);x.v=1}});DDJJ=s.DDJJ||{};CRED=s.CRED||{};PEND=s.PEND||[];AUD=s.AUD||[];ENV=s.ENV||[];ALTAS=s.ALTAS||[];ALTAS.forEach(function(r){if(!PADRON.some(function(x){return x.c===r.c}))PADRON.push(r)});DOCS=s.DOCS||{};REINT=s.REINT||[];MOVS=s.MOVS||[];CHEQ=s.CHEQ||[];CONC=s.CONC||{};ENVIOS=s.ENVIOS||[];ADMKEY=s.ADMKEY||"";ADMTEL=s.ADMTEL||{};ADMPROP=s.ADMPROP||[];ADMAV=s.ADMAV||[];PUBCFG=s.PUBCFG||{};ACTLOG=s.ACTLOG||[];migrar();buildPadron()}}catch(e){}}
 function genClave(){var a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",s="",b=new Uint32Array(8),i;if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);else for(i=0;i<8;i++)b[i]=Math.random()*4294967295;for(i=0;i<8;i++)s+=a[b[i]%a.length];return s}
 function audiView(){var k=state.audKey;
@@ -1433,7 +1639,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.13",APP_NOVEDADES=["Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.14",APP_NOVEDADES=["Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -1602,7 +1808,7 @@ document.addEventListener("click",function(e){
   if(po){var old=po.cuit;po.cuit=nc;po.tel=(state.pce.tel||"").trim();po.tipo=state.pce.tipo||"clinica";PEND.forEach(function(a){if(a.p===old)a.p=nc});FACTS.forEach(function(f){if(f.c===old)f.c=nc});if(state.pnomSel===old)state.pnomSel=nc;nubeAdmin("os_admin_prestador_editar",{p_cuit:old,p_nuevo_cuit:nc,p_tel:po.tel,p_tipo:po.tipo})}
   state.pcedit="";save();render();return}
  if(d.cedit){var pe2=pcl(state.user.cuit);if(pe2&&pe2.nomUpd!==mesAct()){state.cu={name:"Modificación directa en el panel",kind:"manual",ed:{}};render()}return}
- if(d.nref){CLOUD.error="";CLOUD.cargando=false;P2.error="";P2.cargando=false;P3.error="";P3.cargando=false;P3.credCache={};P32.error="";P32.cargando=false;if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}if(P2.pend){clearTimeout(P2.pend);P2.pend=0}if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}nubeCargar().then(function(){render()},function(){render()});p2Cargar();p3Cargar();p32Cargar();return}
+ if(d.nref){CLOUD.error="";CLOUD.cargando=false;P2.error="";P2.cargando=false;P3.error="";P3.cargando=false;P3.credCache={};P32.error="";P32.cargando=false;P33.error="";P33.cargando=false;if(CLOUD.pend){clearTimeout(CLOUD.pend);CLOUD.pend=0}if(P2.pend){clearTimeout(P2.pend);P2.pend=0}if(P3.pend){clearTimeout(P3.pend);P3.pend=0}if(P32.pend){clearTimeout(P32.pend);P32.pend=0}if(P33.pend){clearTimeout(P33.pend);P33.pend=0}nubeCargar().then(function(){render()},function(){render()});p2Cargar();p3Cargar();p32Cargar();p33Cargar();return}
  if(d.notif){var lg=pcl(state.user.cuit).nomLog[0];if(lg){lg.notif=true;save()}return}
  if(d.gonom){state.pnomSel=d.gonom;setTab("prov");return}
  if(d.pnom){state.pnomSel=d.pnom;render();window.scrollTo(0,0);return}
@@ -1710,7 +1916,7 @@ document.addEventListener("click",function(e){
  if(d.img){var it=PEND.filter(function(a){return String(a.id)===d.img})[0];if(it){$("#ov").innerHTML='<img alt="Imagen del pedido" src="'+it.img+'">';$("#ov").classList.remove("hidden")}return}
  if(d.res){if(state.user.rol!=="auditor")return;var pr=d.res.split(":"),NT={ok:"",obs:"Falta información: adjuntá el informe médico.",bad:"No cumple los criterios de cobertura."};PEND.forEach(function(a){if(String(a.id)===pr[0]){a.s=pr[1];a.nota=NT[pr[1]];a.por=state.user.n;a.fr=isoDe(new Date());if(pr[1]==="ok"){a.vig=sumDias(isoDe(new Date()),30);if(a.cod){a.cos=coseguroDe(a);var oi=NOM.items.filter(function(x){return x.cod===a.cod})[0];a.impOs=oi?oi.v:0}}notificar(a,pr[1])}});render();return}
  if(d.au){if(state.user.rol!=="auditor")return;var q2=d.au.split(":"),N2={ok:"",obs:"Falta documentación: enviala por WhatsApp.",bad:"No cumple los criterios de cobertura."};AUD.forEach(function(a){if(String(a.id)===q2[0]){a.s=q2[1];a.nota=N2[q2[1]];a.por=state.user.n}});render();return}
- if(d.fp){ENV.forEach(function(f){if(String(f.id)===d.fp)f.s="proc"});render();return}
+ if(d.fp){ENV.forEach(function(f){if(String(f.id)===d.fp)f.s="proc"});save();render();return}
  if(d.goto){if(d.tema)state.tema=d.tema;setTab(d.goto);return}
  if(d.tab){setTab(d.tab);return}
  if(d.who){state.who=+d.who;render();return}
@@ -1786,11 +1992,11 @@ setInterval(function(){
   if(Date.now()-(CLOUD.localTs||0)<5000)return;
   var ae=document.activeElement;
   if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName||""))return;
-  nubeCargar();p2Cargar();p3Cargar();p32Cargar()
+  nubeCargar();p2Cargar();p3Cargar();p32Cargar();p33Cargar()
  }catch(e){}
 },15000);
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar()}});
-window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar()}});
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar();p33Cargar()}});
+window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar();p33Cargar()}});
 
 </script>
 </body>
