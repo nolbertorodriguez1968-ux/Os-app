@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Os</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0A4F94">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Os">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#EAF2FA;--surface:#fff;--ink:#10243B;--mute:#52667D;--green:#0A4F94;--on-green:#fff;--wheat:#F5D236;--line:#CBDAEA;--ok:#1E7B46;--okbg:#DDF0E3;--warn:#9A5B00;--warnbg:#FFEBC7;--bad:#A8321F;--badbg:#FBE0DB;--wa:#1FA855;
@@ -1639,7 +1647,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.14",APP_NOVEDADES=["Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.15",APP_NOVEDADES=["La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -1998,6 +2006,52 @@ setInterval(function(){
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar();p33Cargar()}});
 window.addEventListener("focus",function(){if(state.user&&Date.now()-(CLOUD.localTs||0)>3000){nubeCargar();p2Cargar();p3Cargar();p32Cargar();p33Cargar()}});
 
+</script>
+<script>
+/* Instalar en el telefono. Solo agrega un aviso y registra el manifiesto.
+   No cambia ninguna funcion de la aplicacion. */
+(function(){
+ try{
+  var KEY="os-instalar-no";
+  var ua=navigator.userAgent||"";
+  var esTel=/Android|iPhone|iPad|iPod|Mobile|Tablet|Windows Phone/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  var standalone=(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||window.navigator.standalone===true;
+  var seguro=location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1";
+  if(!seguro)return;
+  if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
+  if(standalone||!esTel)return;
+  try{if(localStorage.getItem(KEY)==="1")return}catch(e){}
+  var deferido=null,mostrado=false;
+  function ios(){return /iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}
+  function quitar(c){try{if(c&&c.parentNode)c.parentNode.removeChild(c)}catch(e){}}
+  function marcar(){try{localStorage.setItem(KEY,"1")}catch(e){}}
+  function crear(){
+   if(mostrado||standalone||document.getElementById("os-instalar"))return;mostrado=true;
+   var c=document.createElement("div");
+   c.id="os-instalar";c.setAttribute("role","dialog");c.setAttribute("aria-label","Instalar Os");
+   c.style.cssText='position:fixed;z-index:99999;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:460px;margin:0 auto;background:#fff;border:1px solid #C9D7E6;border-radius:14px;box-shadow:0 12px 34px rgba(10,40,70,.3);padding:14px;font-family:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#10243B';
+   c.innerHTML='<div style="font-weight:800;font-size:1rem;margin-bottom:4px">¿Querés tener Os en tu teléfono?</div><div style="font-size:.9rem;line-height:1.35;color:#52667D;margin-bottom:11px">Se agrega un ícono en la pantalla de inicio para abrir la aplicación directo, sin buscar el link cada vez.</div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" id="os-inst-no" style="padding:10px 14px;border-radius:9px;border:1px solid #C3D1E0;background:#F2F6FB;color:#10243B;font-weight:700;font-size:.9rem">Ahora no</button><button type="button" id="os-inst-si" style="padding:10px 14px;border-radius:9px;border:1px solid #083E75;background:#0A4F94;color:#fff;font-weight:800;font-size:.9rem">Sí, instalar</button></div>';
+   document.body.appendChild(c);
+   document.getElementById("os-inst-no").onclick=function(){marcar();quitar(c)};
+   document.getElementById("os-inst-si").onclick=function(){
+    if(deferido&&deferido.prompt){
+     var d=deferido;deferido=null;
+     try{d.prompt()}catch(e){}
+     if(d.userChoice&&d.userChoice.then){d.userChoice.then(function(r){if(r&&r.outcome==="accepted")marcar();quitar(c)})}else{quitar(c)}
+     return
+    }
+    var pasos=ios()
+     ?'<b>En iPhone o iPad (Safari):</b><br>1. Toca el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).<br>2. En la lista, elegí <b>“Agregar a pantalla de inicio”</b>.<br>3. Toca <b>“Agregar”</b>. Listo: queda el ícono de Os.'
+     :'<b>En Android:</b><br>1. Toca el menú <b>⋮</b>, arriba a la derecha del navegador.<br>2. Elegí <b>“Instalar aplicación”</b> o <b>“Agregar a pantalla de inicio”</b>.<br>3. Confirma. Listo: queda el ícono de Os.';
+    c.innerHTML='<div style="font-weight:800;font-size:1rem;margin-bottom:7px">Cómo agregarlo</div><div style="font-size:.9rem;line-height:1.5;color:#33475C">'+pasos+'</div><div style="display:flex;justify-content:flex-end;margin-top:11px"><button type="button" id="os-inst-ok" style="padding:10px 14px;border-radius:9px;border:1px solid #083E75;background:#0A4F94;color:#fff;font-weight:800;font-size:.9rem">Entendido</button></div>';
+    document.getElementById("os-inst-ok").onclick=function(){marcar();quitar(c)};
+   };
+  }
+  window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferido=e});
+  window.addEventListener("appinstalled",function(){marcar();quitar(document.getElementById("os-instalar"))});
+  setTimeout(crear,1500);
+ }catch(e){}
+})();
 </script>
 </body>
 </html>
