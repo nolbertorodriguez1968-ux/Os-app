@@ -450,11 +450,20 @@ function p3NormDd(a){
  out.sort(function(x,y){if(x.per!==y.per)return x.per<y.per?1:-1;return (x.ing||"")<(y.ing||"")?1:-1});
  return out
 }
+// En Aportes se ven solo los ultimos cuatro meses. Los meses viejos se
+// descartan tambien del dato guardado, para que no queden en la tabla.
+var DDJJ_KEEP=4;
+function ddjjCorto(a){return p3NormDd(a).slice(0,DDJJ_KEEP)}
+function ddjjPoner(a,x){
+ var l=Array.isArray(a)?a.filter(function(v){return !v||String(v.per)!==String(x.per)}):[];
+ l.push(x);
+ return ddjjCorto(l)
+}
 function p3MergeDd(local,srv){
  var m={};
  (Array.isArray(local)?local:[]).forEach(function(x){if(x&&x.per)m[String(x.per)]=x});
  (Array.isArray(srv)?srv:[]).forEach(function(x){if(x&&x.per)m[String(x.per)]=x});
- return p3NormDd(Object.keys(m).map(function(k){return m[k]}))
+ return ddjjCorto(Object.keys(m).map(function(k){return m[k]}))
 }
 function p3CredNuevo(a,b){
  if(!a)return b||null;if(!b)return a||null;
@@ -520,7 +529,7 @@ function p3Dirty(){
  Object.keys(DDJJ).forEach(function(k){var c=p3Cuil(k);if(c.length===11)cu[c]=1});
  Object.keys(CRED).forEach(function(k){var c=p3Cuil(k);if(c.length===11)cu[c]=1});
  Object.keys(cu).forEach(function(k){
-  var dd=DDJJ[k]||[],cr=CRED[k]||null,s=P3.seen[k]||{};
+  var dd=ddjjCorto(DDJJ[k]),cr=CRED[k]||null,s=P3.seen[k]||{};
   var fd=dd.length?p3Firma(p3NormDd(dd)):"",fc=cr?p3Firma(cr):"";
   if((fd&&fd!==s.dd)||(fc&&fc!==s.cr))rows.push({cuil:k,ddjj:dd,cred:cr})
  });
@@ -713,7 +722,7 @@ function p32Programar(){
  P32.pend=setTimeout(p32Empujar,1800)
 }
 // --- Datos compartidos - Parte 3.3: formularios ---
-var P33={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seen:{},push:0,est:""};
+var P33={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seen:{},del:{},push:0,est:""};
 function p33Activo(){var u=state.user;return !!u&&(u.rol==="admin"||u.rol==="afiliado")}
 function p33Ident(){return p33Activo()?p3Ident():null}
 function p33Sig(){var u=state.user;if(!u)return "";if(u.rol==="admin")return "admin";if(u.rol==="afiliado")return "afiliado:"+u.cuil;if(u.rol==="prestador")return "prestador:"+u.cuit;if(u.rol==="auditor")return "auditor:"+(u.u||"");return ""}
@@ -721,13 +730,29 @@ function p33BaseCargar(){
  var sg=p33Sig(),k=sg?"os-p33-base-v1:"+sg:"";
  if(P33.sig===sg)return;
  if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
- P33.sig=sg;P33.baseKey=k;P33.ok=false;P33.error="";P33.primera={};P33.seen={};P33.baseLast="";P33.cargando=false;P33.push=0;P33.est="";
+ P33.sig=sg;P33.baseKey=k;P33.ok=false;P33.error="";P33.primera={};P33.seen={};P33.del={};P33.baseLast="";P33.cargando=false;P33.push=0;P33.est="";
  if(!k)return;
- try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P33.seen=o.seen;P33.baseLast=localStorage.getItem(k)||""}catch(e){}
+ try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P33.seen=o.seen;if(o&&o.del&&typeof o.del==="object")P33.del=o.del;P33.baseLast=localStorage.getItem(k)||""}catch(e){}
 }
 function p33BaseGuardar(){
  if(!P33.baseKey)return;
- try{var t=JSON.stringify({seen:P33.seen});if(t!==P33.baseLast){localStorage.setItem(P33.baseKey,t);P33.baseLast=t}}catch(e){}
+ try{var t=JSON.stringify({seen:P33.seen,del:P33.del});if(t!==P33.baseLast){localStorage.setItem(P33.baseKey,t);P33.baseLast=t}}catch(e){}
+}
+// Si el administrador elimina un archivo, queda anotado hasta que el servidor
+// confirme el borrado. Asi una lectura no lo vuelve a mostrar.
+function p33MarcarBorrado(tipo,id){
+ p33BaseCargar();
+ var k=p33Clave(tipo,id);
+ if(!k)return;
+ P33.del[k]=1;p33BaseGuardar();
+}
+function p33QuitarBorrado(tipo,id){
+ var k=p33Clave(tipo,id);
+ if(P33.del&&P33.del[k]){delete P33.del[k];p33BaseGuardar()}
+}
+function p33BorrarArchivo(tipo,id){
+ p33MarcarBorrado(tipo,id);
+ try{p33Programar()}catch(e){}
 }
 function p33Lista(tipo){return tipo==="forms"?FORMS:(tipo==="env"?ENV:p33DocsFilas())}
 function p33SetLista(tipo,a){if(tipo==="forms")FORMS=a;else if(tipo==="env")ENV=a;else p33DocsAplicar(a)}
@@ -763,8 +788,9 @@ function p33Aplicar(d,silencioso){
   srv[tipo].forEach(function(R){
    var id=p33Id(R);if(!id)return;
    if(tipo==="env"&&!adm&&p3Cuil(R.c)!==miCu)return;
-   hecho[id]=1;
    var k=p33Clave(tipo,id),L=loc[id],visto=P33.seen[k];
+   if(P33.del[k])return;
+   hecho[id]=1;
    if(!L){res.push(R);P33.seen[k]=p33Firma(R);return}
    if(prim){
     if(visto==null||p33Firma(L)===visto){res.push(R);P33.seen[k]=p33Firma(R)}else res.push(L);
@@ -777,6 +803,7 @@ function p33Aplicar(d,silencioso){
   local0.forEach(function(L){
    var id=p33Id(L);if(!id||hecho[id])return;
    var k=p33Clave(tipo,id);
+   if(P33.del[k])return;
    if(P33.seen[k]!=null){
     if(p33Firma(L)===P33.seen[k]){delete P33.seen[k];return}
     if(!adm){delete P33.seen[k];return}
@@ -808,7 +835,14 @@ function p33Aplicar(d,silencioso){
 function p33Dirty(){
  p33BaseCargar();
  if(!p33Activo()||!P33.baseKey)return null;
- var rol=state.user.rol,adm=rol==="admin",miCu=p3Cuil(state.user.cuil),up=[],del=[];
+ var rol=state.user.rol,adm=rol==="admin",miCu=p3Cuil(state.user.cuil),up=[],delm={};
+ if(adm){
+  Object.keys(P33.del||{}).forEach(function(k){
+   var ix=k.indexOf(":");if(ix<0)return;
+   var t=k.slice(0,ix),i=k.slice(ix+1);
+   if(t==="forms"||t==="env"||t==="docs")delm[k]={tipo:t,id:i}
+  });
+ }
  [["forms",FORMS],["env",ENV],["docs",p33DocsFilas()]].forEach(function(c){
   var tipo=c[0],arr=c[1],ids={};
   if(tipo==="forms"&&!adm)return;
@@ -822,10 +856,11 @@ function p33Dirty(){
    Object.keys(P33.seen).forEach(function(k){
     if(k.indexOf(tipo+":")!==0)return;
     var id=k.slice(tipo.length+1);
-    if(!ids[id])del.push({tipo:tipo,id:id})
+    if(!ids[id])delm[k]={tipo:tipo,id:id}
    });
   }
  });
+ var del=Object.keys(delm).map(function(k){return delm[k]});
  return (up.length||del.length)?{up:up,del:del}:null
 }
 function p33Trocear(s,n){var out=[],i=0;while(i<s.length){out.push(s.slice(i,i+n));i+=n}if(!out.length)out.push("");return out}
@@ -864,7 +899,7 @@ function p33Empujar(){
   if(!d.del.length){fin(true);return}
   var j=d.del.shift();
   sbRpc("os_p33_borrar",Object.assign({},idf,{p_tipo:j.tipo,p_id:j.id})).then(function(r){
-   if(r&&r.ok){delete P33.seen[p33Clave(j.tipo,j.id)];p33BaseGuardar();borrar()}
+   if(r&&r.ok){delete P33.seen[p33Clave(j.tipo,j.id)];p33QuitarBorrado(j.tipo,j.id);borrar()}
    else{P33.error=(r&&r.mensaje)||"No se pudo borrar el formulario.";fin(false)}
   },function(e){P33.error=String(e&&e.message?e.message:e);fin(false)})
  };
@@ -996,13 +1031,15 @@ function fechaDe(i){if(!i)return"";var p=i.slice(0,10).split("-");return p[2]+"/
 function prox11(d){return isoDe(new Date(d.getFullYear(),d.getMonth()+1,11))}
 function periodoTxt(p){var m=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],a=p.split("-");return m[+a[1]-1]+" "+a[0]}
 function perDef(){var d=new Date();d=new Date(d.getFullYear(),d.getMonth()-1,1);return d.getFullYear()+"-"+pad(d.getMonth()+1)}
+// Deja un solo registro por mes y muestra solo los ultimos cuatro.
+function perCorto(a){var v={},o=[];(Array.isArray(a)?a:[]).forEach(function(x){var k=String(x&&x[0]||"");if(!k||v[k])return;v[k]=1;o.push(x)});o.sort(function(x,y){return String(x[0])<String(y[0])?1:-1});return o.slice(0,4)}
 function cuitDe(c){var r=PADRON.filter(function(x){return x.c===c})[0];return r?fmtCuil(r.cuit):"sin dato"}
 function serial(p,c){return "OS-"+p.af+"-"+String(c.n).padStart(3,"0")}
 // La credencial vence el día 11 y se regenera sola con una DDJJ 931 con aportes
 function vigCred(c){return !!c&&new Date()<=new Date(c.vence+"T23:59:59")}
 function vigente(g){return vigCred(CRED[g])}
 function regen(g,per){var prev=CRED[g];CRED[g]={vence:prox11(new Date()),gen:isoDe(new Date()),n:prev?prev.n+1:1,per:per}}
-function estadoAp(g){var d=DDJJ[g];if(!d||!d.length)return["warn","Sin DDJJ"];return d[0].ap?["ok","Con aportes"]:["bad","Sin aportes"]}
+function estadoAp(g){var d=ddjjCorto(DDJJ[g]);if(!d.length)return["warn","Sin DDJJ"];return d[0].ap?["ok","Con aportes"]:["bad","Sin aportes"]}
 function ventana(){return Math.floor(Date.now()/(TOKEN_SECS*1000))}
 function restan(){return TOKEN_SECS-Math.floor((Date.now()/1000)%TOKEN_SECS)}
 function tok(dni){var m=TOK_META[dni];if(m&&Date.now()<m.vence-1500)return Promise.resolve(m.token);
@@ -1131,7 +1168,7 @@ function descargar(){var p=FAMILY[state.who],c=CRED[state.user.cuil];if(!c)retur
   [["N.º de afiliado",p.af],["DNI",p.dni],["Vigente hasta",fechaDe(c.vence)],["Credencial N.º",serial(p,c)]].forEach(function(f,i){var cx=60+(i%2)*420,cy=345+Math.floor(i/2)*100;x.fillStyle="rgba(255,255,255,.75)";x.font="400 22px "+F;x.fillText(f[0],cx,cy);x.fillStyle="#fff";x.font="800 34px "+F;x.fillText(f[1],cx,cy+40)});
   cv.toBlob(function(b){saveFile("credencial-"+p.af+".png",b)})};
  im.src=document.querySelector(".logo img").src}
-function aportesView(){var g=state.user.cuil,d=DDJJ[g]||[],c=CRED[g],top=!d.length?["warn","Sin declaraciones cargadas"]:d[0].ap?["ok","Con aportes"]:["bad","Sin aportes"];
+function aportesView(){var g=state.user.cuil,d=ddjjCorto(DDJJ[g]),c=CRED[g],top=!d.length?["warn","Sin declaraciones cargadas"]:d[0].ap?["ok","Con aportes"]:["bad","Sin aportes"];
  return `<div class="card"><h2>Mis aportes</h2><span class="pill ${top[0]}">${top[1]}</span><p class="mute">${d.length?"Estado de cada declaración jurada presentada por tu empleador.":"Todavía no hay declaraciones de tu empleador cargadas."}${c&&vigente(g)?" Tu credencial vence el "+fechaDe(c.vence)+".":""}</p>${d.map(function(x){return `<div class="row"><div><b>${periodoTxt(x.per)}</b><span class="mute">Cargada el ${fechaDe(x.ing)}</span></div><span class="pill ${x.ap?"ok":"bad"}">${x.ap?"Con aportes":"Sin aportes"}</span></div>`}).join("")}${top[0]!=="ok"?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${WA_NUMBER}?text=${encodeURIComponent("Hola, soy "+FAMILY[state.who].n+" (afiliado "+FAMILY[state.who].af+"). Tema: Aportes.")}">Consultar por WhatsApp</a>`:""}</div>`}
 function cartView(){var q=state.q.toLowerCase(),l=listaPrest().filter(function(x){return x.k===(state.esp==="Todas"?"clinica":state.esp)&&(x.n+" "+x.c).toLowerCase().indexOf(q)>-1});
  return `<div class="seg" role="group" aria-label="Tipo de prestador">${TIPOS_PR.map(function(t){return `<button data-esp="${t[0]}" aria-pressed="${state.esp===t[0]}">${t[1]} ${t[2]}</button>`}).join("")}</div><input id="q" placeholder="Buscar prestador o localidad" value="${esc(state.q)}" style="margin-bottom:10px"><div class="card">${l.length?l.map(function(x){var tel=(x.t||"").trim(),ic=TIPOS_PR.filter(function(t){return t[0]===x.k})[0][1];return `<div class="row" style="align-items:flex-start"><div><b>${ic} ${esc(x.n)}</b><span class="mute">${esc(x.c)}</span><span class="mute" style="display:block">${tel?"Tel. "+esc(tel):"Teléfono no cargado"}</span></div><div style="display:flex;gap:8px;flex:none"><a class="chip" target="_blank" rel="noopener" href="${webBusq(x)}" aria-label="Buscar en la web a ${esc(x.n)}">🌐 Web</a></div></div>`}).join(""):'<div class="mute">Todavía no hay prestadores cargados en esta categoría.</div>'}</div>`}
@@ -1256,13 +1293,13 @@ function ddjjView(){var e=state.djE||EMPS[0],tit=PADRON.filter(function(r){retur
 function resultado(){var r=state.res;if(!r)return"";
  if(r.err)return `<div class="card"><span class="pill bad">Revisá el dato</span><p>${r.err}</p></div>`;
  var d=APORTES[r.cuil],reg=PADRON.filter(function(x){return x.c===r.cuil})[0];
- if(d){var rows="",dif=0,sin=0;d.periodos.forEach(function(x){var rem=x[1],ac=x[2],es=rem==null?0:rem*0.09,est,k;if(rem==null){est="No declarado";k="bad";sin++}else if(ac>=es-1){est="Acreditado";k="ok"}else{est="Diferencia";k="warn";dif++}rows+=`<tr><td>${periodoTxt(x[0])}</td><td>${rem==null?"—":money(rem)}</td><td>${money(es)}</td><td>${money(ac)}</td><td><span class="pill ${k}">${est}</span></td></tr>`});
+ if(d){var rows="",dif=0,sin=0;perCorto(d.periodos).forEach(function(x){var rem=x[1],ac=x[2],es=rem==null?0:rem*0.09,est,k;if(rem==null){est="No declarado";k="bad";sin++}else if(ac>=es-1){est="Acreditado";k="ok"}else{est="Diferencia";k="warn";dif++}rows+=`<tr><td>${periodoTxt(x[0])}</td><td>${rem==null?"—":money(rem)}</td><td>${money(es)}</td><td>${money(ac)}</td><td><span class="pill ${k}">${est}</span></td></tr>`});
   return `<div class="card"><h2>${esc(d.nombre)}</h2><div class="mute">CUIL ${fmtCuil(r.cuil)} · Empleador: ${esc(EMPRESA)}</div><div class="scroll"><table><tr><th>Período</th><th>Remun. F.931</th><th>Aporte 9 %</th><th>Acreditado</th><th>Estado</th></tr>${rows}</table></div><div class="note">Aporte 9 % = 3 % del trabajador + 6 % del empleador. Cálculo de ejemplo.</div></div>`}
- if(reg){var h=DDJJ[r.cuil]||[];return `<div class="card"><h2>${esc(titulo(reg.n))}</h2><div class="mute">CUIL ${fmtCuil(r.cuil)} · Empleador CUIT ${fmtCuil(reg.cuit)}</div>${h.length?h.map(function(x){return `<div class="row"><b>${periodoTxt(x.per)}</b><span class="pill ${x.ap?"ok":"bad"}">${x.ap?"Con aportes":"Sin aportes"}</span></div>`}).join(""):"<p>Sin DDJJ F.931 cargadas para este afiliado.</p>"}</div>`}
+ if(reg){var h=ddjjCorto(DDJJ[r.cuil]);return `<div class="card"><h2>${esc(titulo(reg.n))}</h2><div class="mute">CUIL ${fmtCuil(r.cuil)} · Empleador CUIT ${fmtCuil(reg.cuit)}</div>${h.length?h.map(function(x){return `<div class="row"><b>${periodoTxt(x.per)}</b><span class="pill ${x.ap?"ok":"bad"}">${x.ap?"Con aportes":"Sin aportes"}</span></div>`}).join(""):"<p>Sin DDJJ F.931 cargadas para este afiliado.</p>"}</div>`}
  return `<div class="card"><span class="pill warn">Sin registros</span><p>No encontramos ese CUIL en el padrón.</p></div>`}
 function verificar(){var d=state.cuil.replace(/\D/g,"");state.cuil=d;state.res=cuilOk(d)?{cuil:d}:{err:"El CUIL no es válido. Revisá que tenga 11 dígitos y el dígito verificador correcto."};render()}
 function ingresarDDJJ(){var e=state.djE||EMPS[0],per=state.djP||perDef(),ok=0,no=0;
- PADRON.filter(function(r){return r.cond==="TITULAR"&&r.cuit===e}).forEach(function(r){var ap=state.djChk[r.c]!==false;(DDJJ[r.c]=DDJJ[r.c]||[]).unshift({per:per,ap:ap,ing:isoDe(new Date())});if(ap){regen(r.c,per);ok++}else no++});
+ PADRON.filter(function(r){return r.cond==="TITULAR"&&r.cuit===e}).forEach(function(r){var ap=state.djChk[r.c]!==false;DDJJ[r.c]=ddjjPoner(DDJJ[r.c],{per:per,ap:ap,ing:isoDe(new Date())});if(ap){regen(r.c,per);ok++}else no++});
  state.djMsg="DDJJ de "+periodoTxt(per)+" ingresada: "+ok+" credencial(es) generada(s) y "+no+" sin aportes.";save();render()}
 function validarCred(){
  var el=$("#vcuil"),d=p3Cuil(el?el.value:state.vcuil);
@@ -1282,7 +1319,7 @@ function sha(t){var fb="p:"+t;if(!(window.crypto&&crypto.subtle&&window.TextEnco
   try{crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){fin(Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join(""))},function(){fin(fb)})}catch(e){fin(fb)}})}
 var KEY="os-demo-v1";
 function save(){try{localStorage.setItem(KEY,JSON.stringify({PUBCFG:PUBCFG,ACTLOG:ACTLOG,ADMKEY:ADMKEY,ADMTEL:ADMTEL,ADMPROP:ADMPROP,ADMAV:ADMAV,ENVIOS:ENVIOS,ALTAS:ALTAS,DOCS:DOCS,REINT:REINT,MOVS:MOVS,CHEQ:CHEQ,CONC:CONC,TEL:TEL,NOTIF:NOTIF,SEEDED:SEEDED,FORMS:FORMS,FACTS:FACTS,PAGOS:PAGOS,NOM:NOM,PRESTADORES:PRESTADORES,AUDITORES:AUDITORES,DDJJ:DDJJ,CRED:CRED,PEND:PEND,AUD:AUD,ENV:ENV}));window._sf=0;nubeProgramar();p2Programar();p3Programar();p32Programar();p33Programar()}catch(e){if(!window._sf){window._sf=1;setTimeout(render,0)}}}
-function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){TEL=s.TEL||{};NOTIF=s.NOTIF||[];SEEDED=s.SEEDED||[];FORMS=s.FORMS||[];FACTS=s.FACTS||[];PAGOS=s.PAGOS||[];NOM=s.NOM||NOM;PRESTADORES=s.PRESTADORES||[];AUDITORES=s.AUDITORES||[];AUDITORES.forEach(function(x){if(!x.k){x.k=norm(x.n);x.v=1}});DDJJ=s.DDJJ||{};CRED=s.CRED||{};PEND=s.PEND||[];AUD=s.AUD||[];ENV=s.ENV||[];ALTAS=s.ALTAS||[];ALTAS.forEach(function(r){if(!PADRON.some(function(x){return x.c===r.c}))PADRON.push(r)});DOCS=s.DOCS||{};REINT=s.REINT||[];MOVS=s.MOVS||[];CHEQ=s.CHEQ||[];CONC=s.CONC||{};ENVIOS=s.ENVIOS||[];ADMKEY=s.ADMKEY||"";ADMTEL=s.ADMTEL||{};ADMPROP=s.ADMPROP||[];ADMAV=s.ADMAV||[];PUBCFG=s.PUBCFG||{};ACTLOG=s.ACTLOG||[];migrar();buildPadron()}}catch(e){}}
+function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){TEL=s.TEL||{};NOTIF=s.NOTIF||[];SEEDED=s.SEEDED||[];FORMS=s.FORMS||[];FACTS=s.FACTS||[];PAGOS=s.PAGOS||[];NOM=s.NOM||NOM;PRESTADORES=s.PRESTADORES||[];AUDITORES=s.AUDITORES||[];AUDITORES.forEach(function(x){if(!x.k){x.k=norm(x.n);x.v=1}});DDJJ=s.DDJJ||{};Object.keys(DDJJ).forEach(function(k){if(Array.isArray(DDJJ[k]))DDJJ[k]=ddjjCorto(DDJJ[k])});CRED=s.CRED||{};PEND=s.PEND||[];AUD=s.AUD||[];ENV=s.ENV||[];ALTAS=s.ALTAS||[];ALTAS.forEach(function(r){if(!PADRON.some(function(x){return x.c===r.c}))PADRON.push(r)});DOCS=s.DOCS||{};REINT=s.REINT||[];MOVS=s.MOVS||[];CHEQ=s.CHEQ||[];CONC=s.CONC||{};ENVIOS=s.ENVIOS||[];ADMKEY=s.ADMKEY||"";ADMTEL=s.ADMTEL||{};ADMPROP=s.ADMPROP||[];ADMAV=s.ADMAV||[];PUBCFG=s.PUBCFG||{};ACTLOG=s.ACTLOG||[];migrar();buildPadron()}}catch(e){}}
 function genClave(){var a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",s="",b=new Uint32Array(8),i;if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);else for(i=0;i<8;i++)b[i]=Math.random()*4294967295;for(i=0;i<8;i++)s+=a[b[i]%a.length];return s}
 function audiView(){var k=state.audKey;
  return `<div class="card"><h2>Cargar acceso de auditoría</h2><div class="mute">Solo los auditores autorizan los pedidos médicos. El usuario es el nombre que cargues acá, y la clave también la definís vos.</div><label for="an">Nombre y apellido (será el usuario)</label><input id="an" autocomplete="off" placeholder="Dra. Ana Torres"><label for="am">Clave (mínimo 6 caracteres)</label><input id="am" type="password" autocomplete="new-password"><button class="btn" id="aud-new">Cargar auditor</button>${state.audErr?`<p class="err">${state.audErr}</p>`:""}</div>${k?`<div class="card"><span class="pill ok">Acceso cargado</span><p>${esc(k.n)}<br>Usuario: <b>${esc(k.n)}</b><br>Clave: <b>${esc(k.p)}</b></p><div class="note">La clave se muestra una sola vez. Después solo se puede cambiar.</div><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent("Acceso de auditoría médica de Os\nUsuario: "+k.n+"\nClave: "+k.p)}">Enviar por WhatsApp</a></div>`:""}<div class="card"><h2>Auditores</h2>${AUDITORES.length?AUDITORES.map(function(x){return `<div class="row" style="align-items:flex-start"><div><b>${esc(x.n)}</b><span class="mute">Usuario: ${esc(x.n)}</span>${x.v!==2?`<span class="mute" style="display:block">Clave pendiente de definir: cargá una nueva.</span>`:""}<div style="margin-top:8px"><button class="chip" data-aclave="${esc(x.k)}">Cambiar clave</button> <button class="chip" data-aact="${esc(x.k)}">${x.act?"Desactivar":"Activar"}</button> <button class="chip" data-aelim="${esc(x.k)}" aria-label="Eliminar a ${esc(x.n)}">🗑 Eliminar</button></div>${state.aelim===x.k?`<div style="margin-top:8px"><span class="mute" style="display:block">¿Eliminar a ${esc(x.n)}? Ya no va a poder ingresar. Sus pedidos ya resueltos se conservan.</span><button class="chip" data-aelimok="${esc(x.k)}">Sí, eliminar</button> <button class="chip" data-aelimno="1">No</button></div>`:""}${state.aedit===x.k?`<div style="margin-top:8px"><label for="anuevo">Nueva clave (mínimo 6 caracteres)</label><input id="anuevo" type="password" autocomplete="new-password"><div style="margin-top:8px"><button class="chip" data-aclaveok="${esc(x.k)}">Guardar clave</button> <button class="chip" data-aclaveno="1">Cancelar</button></div><p class="err" id="aerr2"></p></div>`:""}</div><span class="pill ${x.act?"ok":"bad"}">${x.act?"Activo":"Inactivo"}</span></div>`}).join(""):'<div class="mute">Todavía no hay auditores.</div>'}</div>`}
@@ -1412,7 +1449,7 @@ function pasosVoz(){var u=state.user,L=[];
   else{L.push("Tu credencial no está vigente todavía.");
    L.push("Se renueva sola cuando tu empleador presenta la declaración jurada con aportes.");
    L.push("Paso uno: tocá la pestaña Aportes para ver el estado.")}}
- else if(t==="aportes"){var d=DDJJ[g]||[];L.push("Estás en Aportes.");
+ else if(t==="aportes"){var d=ddjjCorto(DDJJ[g]);L.push("Estás en Aportes.");
   if(!d.length)L.push("Todavía no hay declaraciones de tu empleador cargadas.");
   else{L.push("La última declaración es de "+periodoTxt(d[0].per)+" y figura "+(d[0].ap?"con aportes.":"sin aportes."));
    if(!d[0].ap)L.push("Podés consultar por WhatsApp con el botón verde.")}
@@ -1705,7 +1742,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.20",APP_NOVEDADES=["El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.21",APP_NOVEDADES=["Aportes ahora muestra solo los últimos cuatro meses, sin repetir el mismo mes. El historial más viejo se borra también de las tablas compartidas.","Cuando el administrador elimina un formulario, un envío o un documento, el archivo se borra también de las tablas de Supabase y no vuelve a aparecer al sincronizar.","El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
@@ -1828,7 +1865,7 @@ document.addEventListener("click",function(e){
  if(d.docdel){state.docdel=String(d.docdel);render();return}
  if(d.docno){state.docdel="";render();return}
  if(d.docdel2){var da=state.afSel,dl=(DOCS[da]||[]).filter(function(x){return String(x.id)!==String(d.docdel2)});
-  if(dl.length)DOCS[da]=dl;else delete DOCS[da];
+  if(dl.length)DOCS[da]=dl;else{delete DOCS[da];p33BorrarArchivo("docs",da)}
   state.docdel="";save();render();return}
  if(id==="upd-go"){if(state.act.ck){state.act.conf=true;state.act.err="";state.act.msg="";render()}return}
  if(id==="upd-no"){state.act.conf=false;render();return}
@@ -1978,10 +2015,10 @@ document.addEventListener("click",function(e){
   state.edel="";save();render();return}
  if(d.envdel){state.envdel=d.envdel;render();return}
  if(d.envcan){state.envdel="";render();return}
- if(d.envdel2){ENV=ENV.filter(function(x){return String(x.id)!==String(d.envdel2)});state.envdel="";save();render();return}
+ if(d.envdel2){ENV=ENV.filter(function(x){return String(x.id)!==String(d.envdel2)});state.envdel="";p33BorrarArchivo("env",d.envdel2);save();render();return}
  if(d.fdel){state.fdel=d.fdel;render();return}
  if(d.fcan){state.fdel="";render();return}
- if(d.fdel2){FORMS=FORMS.filter(function(x){return String(x.id)!==d.fdel2});state.fdel="";save();render();return}
+ if(d.fdel2){FORMS=FORMS.filter(function(x){return String(x.id)!==d.fdel2});state.fdel="";p33BorrarArchivo("forms",d.fdel2);save();render();return}
  if(id==="vgo"){var dn=$("#vd").value.replace(/\D/g,""),tk=$("#vt").value.replace(/\D/g,"");
   if(dn.length<7||tk.length!==6){state.val={k:"bad",l:"Revisá los datos",t:"Escribí el DNI y el token de 6 dígitos que muestra la credencial."};render();return}
   state.pv.vd=dn;state.pv.vt=tk;
