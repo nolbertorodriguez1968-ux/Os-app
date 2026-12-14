@@ -1672,9 +1672,9 @@ var REL_OP=[["CONYUGE","Cónyuge"],["HIJO","Hijo/a"],["OTRO","Otro familiar"]];
 function altaNueva(){return {t:{},e:{},f:[],pdf:null,rev:false,err:"",info:""}}
 function afAlta(){var h="",o=state.altaOk,a=state.alta;
  if(o)h+=`<div class="card"><span class="pill ok">Inscripción completada</span><p>${esc(o.n)} quedó dado de alta. Puede ingresar con su CUIL ${fmtCuil(o.cuil)}.</p>${o.tel?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${o.tel}?text=${encodeURIComponent("Hola "+o.nom+", tu inscripción en Os fue completada. Ya podés ingresar a la aplicación con tu CUIL ("+fmtCuil(o.cuil)+").")}">Enviar WhatsApp: inscripción completada</a>`:`<div class="note">No se cargó un teléfono: no se puede avisar por WhatsApp. Se puede agregar editando el padrón más adelante.</div>`}<button class="btn ghost" data-altaokx="1">Cerrar</button></div>`;
- if(!a)return h+`<div class="card"><h2>Nueva afiliación</h2><div class="mute">Completá el formulario o subí el PDF de afiliación lleno: el sistema lo lee y vos revisás los datos antes de confirmar.</div><button class="btn" data-altanew="1">Completar el formulario</button><label for="alpdf" style="margin-top:12px">Leer un PDF de afiliación lleno</label><input id="alpdf" type="file" accept=".pdf,application/pdf"><div class="note">Se lee en este dispositivo. Si el PDF es una foto escaneada, el sistema no puede leerlo.</div></div>`;
+ if(!a)return h+`<div class="card"><h2>Nueva afiliación</h2><div class="mute">Completá el formulario o subí el PDF de afiliación lleno: el sistema lo lee y vos revisás los datos antes de confirmar.</div><button class="btn" data-altanew="1">Completar el formulario</button><label for="alpdf" style="margin-top:12px">Leer un PDF de afiliación lleno</label><input id="alpdf" type="file" accept=".pdf,application/pdf"><div class="note">Se lee en este dispositivo. También se puede leer un PDF escaneado o una foto guardada como PDF: el sistema intenta reconocer el texto y después vos revisás los datos.</div></div>`;
  var inp=function(pre,k,lab,v,extra){return `<label for="${pre}${k}">${lab}</label><input id="${pre}${k}" autocomplete="off" value="${esc(v||"")}"${extra||""}>`};
- h+=`<div class="card"><h2>Nueva afiliación</h2>${a.info?`<p style="color:var(--ok);font-weight:600">${esc(a.info)}</p>`:""}${a.pdf?`<div class="note">PDF adjunto: ${esc(a.pdf.name)}. Se guarda en la carpeta del afiliado.</div>`:`<label for="alpdf">Leer un PDF de afiliación lleno (opcional)</label><input id="alpdf" type="file" accept=".pdf,application/pdf">`}</div>`;
+ h+=`<div class="card"><h2>Nueva afiliación</h2>${a.info?`<p style="color:var(--ok);font-weight:600">${esc(a.info)}</p>`:""}${a.pdf?`<div class="note">PDF adjunto: ${esc(a.pdf.name)}. Se guarda en la carpeta del afiliado.</div>`:`<label for="alpdf">Leer un PDF de afiliación lleno, escaneado o una foto guardada como PDF (opcional)</label><input id="alpdf" type="file" accept=".pdf,application/pdf">`}</div>`;
  h+=`<div class="card"><h2>Datos del titular</h2>${AL_T.map(function(f){return inp("alt_",f[0],f[1],a.t[f[0]])}).join("")}</div>`;
  h+=`<div class="card"><h2>Datos del empleador</h2>${AL_E.map(function(f){return inp("ale_",f[0],f[1],a.e[f[0]])}).join("")}</div>`;
  h+=`<div class="card"><h2>Grupo familiar</h2>${a.f.length?a.f.map(function(m,i){return `<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>Familiar ${i+1}</b><label for="alf${i}_rel">Vínculo</label><select id="alf${i}_rel">${REL_OP.map(function(r){return `<option value="${r[0]}" ${m.rel===r[0]?"selected":""}>${r[1]}</option>`}).join("")}</select>${AL_F.map(function(f){return inp("alf"+i+"_",f[0],f[1],m[f[0]])}).join("")}<button class="chip" data-alfdel="${i}" style="margin-top:8px">Quitar este familiar</button></div>`}).join(""):'<div class="mute">Sin familiares cargados.</div>'}<button class="btn ghost" data-alfadd="1">Agregar un familiar</button></div>`;
@@ -1722,18 +1722,71 @@ function parseAfiliacion(lines){var res={t:{},e:{},f:[]},sec=null,cur=null,n=0;
    if(sec==="FAM"&&["trab","cuitEmp","carga","incap","vinculo"].indexOf(l.k)>-1)return;
    if(["nac","ingreso","cuil","cuit","cp","doc"].indexOf(l.k)>-1)v=v.replace(/(\d)\s+(?=[\d\/.\-])/g,"$1").replace(/([\/.\-])\s+(?=\d)/g,"$1");tgt[l.k]=v;n++})});
  res.f=res.f.filter(function(m){return m.ape||m.nom||m.doc||m.cuil});res.n=n;return res}
-function leerPdfAfiliacion(file){var a=state.alta||(state.alta=altaNueva());a.err="";a.info="";
+// Si el PDF no trae texto (escaneado o foto), se convierte cada página en una
+// imagen y se reconoce el texto con el lector OCR. Se carga solo cuando hace falta.
+var OCR_URL="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+function cargarOcr(){
+ if(window.Tesseract)return Promise.resolve(window.Tesseract);
+ if(window._ocrCarga)return window._ocrCarga;
+ window._ocrCarga=new Promise(function(ok,no){
+  var s=document.createElement("script");
+  s.src=OCR_URL;s.async=true;
+  s.onload=function(){window.Tesseract?ok(window.Tesseract):no(new Error("No se pudo iniciar el lector de escaneos."))};
+  s.onerror=function(){window._ocrCarga=null;no(new Error("No se pudo cargar el lector de escaneos. Revisá la conexión a internet."))};
+  document.head.appendChild(s)
+ });
+ return window._ocrCarga
+}
+function lineasOcr(texto){var out=[];String(texto||"").split(/\r?\n/).forEach(function(l){l=l.replace(/\s+/g," ").trim();if(l)out.push(l)});return out}
+function ocrPaginasPdf(doc,a){
+ return cargarOcr().then(function(T){
+  var out=[],total=Math.min(doc.numPages,6),seq=Promise.resolve(),wk=null;
+  // Se usa un solo trabajador de OCR para todas las páginas: tarda menos y no
+  // vuelve a descargar el idioma en cada hoja.
+  function reconocer(cv){
+   if(!T.createWorker)return T.recognize(cv,"spa");
+   if(!wk)wk=T.createWorker("spa");
+   return wk.then(function(w){return w.recognize(cv)})
+  }
+  for(var i=1;i<=total;i++)(function(i){
+   seq=seq.then(function(){
+    if(state.alta!==a)return;
+    a.info="Leyendo el escaneo: página "+i+" de "+total+"…";render();
+    return doc.getPage(i).then(function(pg){
+     var vp=pg.getViewport({scale:2.2}),cv=document.createElement("canvas");
+     cv.width=Math.max(1,Math.round(vp.width));cv.height=Math.max(1,Math.round(vp.height));
+     return pg.render({canvasContext:cv.getContext("2d",{willReadFrequently:true}),viewport:vp}).promise.then(function(){
+      return reconocer(cv)
+     }).then(function(r){lineasOcr(r&&r.data&&r.data.text).forEach(function(l){out.push(l)})})
+    })
+   })
+  })(i);
+  return seq.then(function(){
+   if(wk)return wk.then(function(w){return w.terminate()}).catch(function(){});
+  }).then(function(){return out})
+ })
+}
+function leerPdfAfiliacion(file){var a=state.alta||(state.alta=altaNueva());a.err="";a.info="Leyendo el PDF…";
  if(!window.pdfjsLib){a.err="No se pudo cargar el lector de PDF en este dispositivo. Completá el formulario a mano.";render();return}
  var fr=new FileReader();fr.onerror=function(){a.err="No pude leer el archivo.";render()};
  fr.onload=function(){var bytes=new Uint8Array(fr.result),copia=bytes.slice(),pags=[];
+  // El PDF se adjunta siempre, aunque el escaneo no se pueda leer.
+  try{var bin="";for(var k=0;k<copia.length;k+=8192)bin+=String.fromCharCode.apply(null,copia.subarray(k,k+8192));a.pdf={name:file.name,type:"application/pdf",data:"data:application/pdf;base64,"+btoa(bin)}}catch(e){}
   try{pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"}catch(e){}
-  pdfjsLib.getDocument({data:bytes,isEvalSupported:false}).promise.then(function(doc){var seq=Promise.resolve();
+  var usar=function(r,txt){if(state.alta!==a)return;Object.assign(a.t,r.t);Object.assign(a.e,r.e);a.f=r.f.map(function(m){return m});a.info=txt;render()};
+  var doct=null;
+  pdfjsLib.getDocument({data:bytes,isEvalSupported:false}).promise.then(function(doc){doct=doc;var seq=Promise.resolve();
    for(var i=1;i<=doc.numPages;i++)(function(i){seq=seq.then(function(){return doc.getPage(i).then(function(pg){return pg.getTextContent()}).then(function(tc){pags.push(tc.items)})})})(i);
    return seq}).then(function(){var r=parseAfiliacion(lineasDeItems(pags));
-    if(!r.n){a.err="No encontré datos en el PDF. Si es una foto o un escaneo, no se puede leer: completá el formulario a mano.";}
-    else{Object.assign(a.t,r.t);Object.assign(a.e,r.e);a.f=r.f.map(function(m){return m});a.info="Leí "+r.n+" campos del PDF. Revisalos y corregí lo que haga falta antes de confirmar."}
-    var u8=copia,bin="";for(var k=0;k<u8.length;k+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(k,k+8192));
-    a.pdf={name:file.name,type:"application/pdf",data:"data:application/pdf;base64,"+btoa(bin)};render()}).catch(function(){a.err="No pude leer ese PDF. Completá el formulario a mano.";render()})};
+    if(r.n){usar(r,"Leí "+r.n+" campos del PDF. Revisalos y corregí lo que haga falta antes de confirmar.");return}
+    if(state.alta!==a)return;
+    a.info="El PDF no tiene texto: preparando el lector de escaneos…";render();
+    return ocrPaginasPdf(doct,a).then(function(lines){
+     var o=parseAfiliacion(lines);
+     if(o.n)usar(o,"Leí "+o.n+" campos del PDF escaneado. Revisalos y corregí lo que haga falta antes de confirmar.");
+     else if(state.alta===a){a.info="";a.err="No encontré los datos en el escaneo. Revisá que se vean bien los rótulos o completá el formulario a mano. El PDF igual queda adjunto para la carpeta.";render()}
+    },function(e){if(state.alta===a){a.info="";a.err=((e&&e.message)?e.message:"No pude leer el escaneo.")+" El PDF igual queda adjunto para la carpeta.";render()}})
+   }).catch(function(){if(state.alta===a){a.info="";a.err="No pude leer ese PDF. Completá el formulario a mano.";render()}})};
  fr.readAsArrayBuffer(file)}
 function carpetaCard(){var t=state.afSel?TODOS.filter(function(x){return x.af===state.afSel})[0]:null;if(!t)return"";
  var fo=ENV.filter(function(e){return e.c===t.g&&e.a===t.n}).sort(function(x,y){return y.f>x.f?1:-1}),dc=DOCS[t.af]||[],n=fo.length+dc.length,hist=PEND.filter(function(a){return a.dni===t.af}).sort(function(x,y){return (y.fr||y.f)>(x.fr||x.f)?1:-1});
@@ -1742,7 +1795,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.21",APP_NOVEDADES=["Aportes ahora muestra solo los últimos cuatro meses, sin repetir el mismo mes. El historial más viejo se borra también de las tablas compartidas.","Cuando el administrador elimina un formulario, un envío o un documento, el archivo se borra también de las tablas de Supabase y no vuelve a aparecer al sincronizar.","El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.22",APP_NOVEDADES=["El administrador ahora puede leer también los PDF de afiliación escaneados o guardados como foto: la app reconoce el texto y completa los datos para revisarlos antes de confirmar.","Aportes ahora muestra solo los últimos cuatro meses, sin repetir el mismo mes. El historial más viejo se borra también de las tablas compartidas.","Cuando el administrador elimina un formulario, un envío o un documento, el archivo se borra también de las tablas de Supabase y no vuelve a aparecer al sincronizar.","El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
