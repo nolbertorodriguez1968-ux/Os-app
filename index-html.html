@@ -1706,21 +1706,49 @@ function lineasDeItems(pags){var out=[];pags.forEach(function(items){var l=items
 var LB_FAM=[["ape",/APELLIDOS\s*:/i],["cuil",/C\.?\s?U\.?\s?I\.?\s?L\.?\s*:/i],["nom",/NOMBRES\s*:/i],["doc",/(?:TIPO\s*Y\s*N\.?\s*[º°o]?\s*DE\s*)?DOCUMENTO\s*:/i],["nac",/FECHA\s*(?:DE\s*)?NACIMIENTO\s*:/i],["sexo",/SEXO\s*:/i],["nacion",/NACIONALIDAD\s*:/i],["ecivil",/ESTADO\s*CIVIL\s*:/i],["dom",/(?:DOMICILIO\s*)?PARTICULAR\s*:/i],["trab",/(?:TRABAJA\s*EN\s*RELACI[ÓO]N\s*DE\s*)?DEPENDENCIA\s*:/i],["cuitEmp",/(?:C\.?\s?U\.?\s?I\.?\s?T\.?\s*)?EMPLEADOR\s*:/i],["carga",/(?:TIPO\s*DE\s*CARGA\s*A\s*COMPLETAR\s*)?(?:POR\s*LA\s*)?OBRA\s*SOCIAL\s*:/i],["incap",/INCAPACITADO\s*:/i],["vinculo",/TIPO\s*RELACI[ÓO]N\s*FAMILIAR\s*:/i]];
 var LB={TITULAR:[["ape",/APELLIDOS\s*:/i],["cuil",/C\.?\s?U\.?\s?I\.?\s?L\.?\s*:/i],["nom",/NOMBRES\s*:/i],["doc",/(?:TIPO\s*Y\s*N\.?\s*[º°o]?\s*DE\s*)?DOCUMENTO\s*:/i],["nac",/FECHA\s*(?:DE\s*)?NACIMIENTO\s*:/i],["sexo",/SEXO\s*:/i],["nacion",/NACIONALIDAD\s*:/i],["ecivil",/ESTADO\s*CIVIL\s*:/i],["dom",/(?:DOMICILIO\s*)?PARTICULAR\s*:/i],["ciudad",/CIUDAD\s*:/i],["domLab",/DOMICILIO\s*LABORAL\s*:/i],["prov",/PROVINCIA\s*:/i],["ingreso",/FECHA\s*DE\s*INGRESO\s*:/i],["cp",/C[ÓO]DIGO\s*POSTAL\s*:/i],["cat",/CATEGOR[ÍI]A\s*LABORAL\s*:/i],["tel",/TEL[ÉE]FONO\s*:/i],["condTrab",/CONDICI[ÓO]N\s*DE\s*TRABAJO\s*:/i],["email",/E-?MAIL\s*:/i]],
  EMPLEADOR:[["cuit",/C\.?\s?U\.?\s?I\.?\s?T\.?\s*:/i],["rs",/RAZ[ÓO]N\s*SOCIAL\s*:/i],["domEst",/DOMICILIO\s*ESTABLECIMIENTO\s*:/i],["domLegal",/DOMICILIO\s*LEGAL\s*O\s*ADMINISTRATIVO\s*:/i],["tel",/TEL[ÉE]FONO\s*:/i],["email",/E-?MAIL\s*:/i]],FAM:LB_FAM};
-function parseAfiliacion(lines){var res={t:{},e:{},f:[]},sec=null,cur=null,n=0;
+function parseAfiliacion(lines){var res={t:{},e:{},f:[]},sec=null,cur=null,n=0,pend=null;
+ function basuraOcr(v,k){
+  var s=String(v||"").trim();if(!s)return true;
+  if(/[=<>€^~|\\{}\[\]�`]/.test(s))return true;
+  var letras=(s.match(/[A-Za-z\u00C0-\u024F]/g)||[]).length;
+  var dig=(s.match(/[0-9]/g)||[]).length;
+  var raros=(s.match(/[^A-Za-z\u00C0-\u024F0-9\s.,:;()\/\-@'\u00B0\u00BA]/g)||[]).length;
+  if(raros>=2&&raros*2>=letras+dig)return true;
+  if(["nac","ingreso","cuil","cuit","cp","doc","tel"].indexOf(k)>-1)return dig===0;
+  if(letras===0&&dig===0)return true;
+  if(["ape","nom","nacion","ecivil","dom","ciudad","prov","domLab","rs","domEst","domLegal","med","diag","obs","just","est"].indexOf(k)>-1&&letras<2)return true;
+  return false;
+ }
+ function poner(tgt,k,v){
+  if(!tgt||!k||tgt[k])return false;
+  v=String(v||"").replace(/^[\s:.\-]+|[\s]+$/g,"");
+  if(["nac","ingreso","cuil","cuit","cp","doc"].indexOf(k)>-1)v=v.replace(/(\d)\s+(?=[\d\/.\-])/g,"").replace(/([\/.\-])\s+(?=\d)/g,"");
+  if(basuraOcr(v,k))return false;
+  tgt[k]=v;n++;return true;
+ }
  lines.forEach(function(raw){var ln=String(raw).replace(/\s+/g," ").trim(),H=ln.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  if(/^DATOS DEL TITULAR$/.test(H)){sec="TITULAR";return}
-  if(/^DATOS DEL EMPLEADOR$/.test(H)){sec="EMPLEADOR";return}
-  if(/^DATOS DEL GRUPO FAMILIAR$/.test(H)){sec=null;return}
+  if(/^DATOS DEL TITULAR$/.test(H)){sec="TITULAR";pend=null;return}
+  if(/^DATOS DEL EMPLEADOR$/.test(H)){sec="EMPLEADOR";pend=null;return}
+  if(/^DATOS DEL GRUPO FAMILIAR$/.test(H)){sec=null;pend=null;return}
   var fm=/^CONYUGE$/.test(H)?"CONYUGE":/^HIJO\/A$/.test(H)?"HIJO":/^OTROS FAMILIARES A CARGO$/.test(H)?"OTRO":"";
-  if(fm){sec="FAM";cur={rel:fm};res.f.push(cur);return}
+  if(fm){sec="FAM";cur={rel:fm};res.f.push(cur);pend=null;return}
   if(!sec)return;var labs=[];
   LB[sec].forEach(function(l){var re=new RegExp(l[1].source,"ig"),m=re.exec(ln);if(m)labs.push({k:l[0],s:m.index,e:m.index+m[0].length})});
   labs.sort(function(a,b){return a.s-b.s});
   var clean=[];labs.forEach(function(l){var p=clean[clean.length-1];if(p&&l.s<p.e){if(l.e-l.s>p.e-p.s)clean[clean.length-1]=l}else clean.push(l)});
-  clean.forEach(function(l,i){var v=ln.slice(l.e,i+1<clean.length?clean[i+1].s:ln.length).replace(/^[\s:.\-]+|[\s]+$/g,"");if(!v)return;
-   var tgt=sec==="TITULAR"?res.t:sec==="EMPLEADOR"?res.e:cur;if(!tgt||tgt[l.k])return;
+  if(!clean.length){
+   if(pend){var tgtp=pend.sec==="TITULAR"?res.t:pend.sec==="EMPLEADOR"?res.e:pend.cur;if(poner(tgtp,pend.k,ln)){pend=null}else{if(basuraOcr(ln,pend.k)&&!pend._skip){pend._skip=1}else{pend=null}}}
+   return;
+  }
+  var first=clean[0];
+  if(pend&&first.s>0){var antes=ln.slice(0,first.s).replace(/^[\s:.\-]+|[\s]+$/g,"");var tgtb=pend.sec==="TITULAR"?res.t:pend.sec==="EMPLEADOR"?res.e:pend.cur;poner(tgtb,pend.k,antes);pend=null}
+  else if(pend){pend=null}
+  clean.forEach(function(l,i){var v=ln.slice(l.e,i+1<clean.length?clean[i+1].s:ln.length).replace(/^[\s:.\-]+|[\s]+$/g,"");
+   var tgt=sec==="TITULAR"?res.t:sec==="EMPLEADOR"?res.e:cur;
    if(sec==="FAM"&&["trab","cuitEmp","carga","incap","vinculo"].indexOf(l.k)>-1)return;
-   if(["nac","ingreso","cuil","cuit","cp","doc"].indexOf(l.k)>-1)v=v.replace(/(\d)\s+(?=[\d\/.\-])/g,"$1").replace(/([\/.\-])\s+(?=\d)/g,"$1");tgt[l.k]=v;n++})});
+   if(!v){if(!tgt||!tgt[l.k])pend={sec:sec,cur:cur,k:l.k};return}
+   if(!poner(tgt,l.k,v)){if(!tgt||!tgt[l.k])pend={sec:sec,cur:cur,k:l.k}}
+  })});
  res.f=res.f.filter(function(m){return m.ape||m.nom||m.doc||m.cuil});res.n=n;return res}
 // Si el PDF no trae texto (escaneado o foto), se convierte cada página en una
 // imagen y se reconoce el texto con el lector OCR. Se carga solo cuando hace falta.
@@ -1795,7 +1823,7 @@ function afilView(){return afExport()+afAlta()+carpetaCard()+afilLista()}
 
 
 // ——— Actualización de la web app (solo administradores) ———
-var APP_VERSION="2026.12.22",APP_NOVEDADES=["El administrador ahora puede leer también los PDF de afiliación escaneados o guardados como foto: la app reconoce el texto y completa los datos para revisarlos antes de confirmar.","Aportes ahora muestra solo los últimos cuatro meses, sin repetir el mismo mes. El historial más viejo se borra también de las tablas compartidas.","Cuando el administrador elimina un formulario, un envío o un documento, el archivo se borra también de las tablas de Supabase y no vuelve a aparecer al sincronizar.","El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
+var APP_VERSION="2026.12.23",APP_NOVEDADES=["Se corrigió la lectura de PDF escaneados de afiliación: cuando el escaneo trae letras o símbolos raros, la app ya no los pone en los campos y busca el valor correcto en la línea siguiente.","El administrador ahora puede leer también los PDF de afiliación escaneados o guardados como foto: la app reconoce el texto y completa los datos para revisarlos antes de confirmar.","Aportes ahora muestra solo los últimos cuatro meses, sin repetir el mismo mes. El historial más viejo se borra también de las tablas compartidas.","Cuando el administrador elimina un formulario, un envío o un documento, el archivo se borra también de las tablas de Supabase y no vuelve a aparecer al sincronizar.","El administrador ahora puede Ver, Guardar y Eliminar los formularios que sube, los formularios que envía el afiliado y los documentos de la carpeta del afiliado.","En el pedido de autorización del prestador, la matrícula, la justificación clínica y las observaciones ahora son opcionales. Siguen siendo obligatorios el DNI, la práctica, el diagnóstico, el médico (si no es una consulta) y la declaración.","El administrador tiene una pestaña Pagos: elige las facturas presentadas con un tilde, ve el total y registra el comprobante de pago. El prestador recibe el comprobante con el listado de facturas pagadas.","El prestador tiene una pestaña Cobrado y, en Facturación, cada factura incluida en un pago muestra Cobrado con la fecha.","La hoja de autorización para descargar ahora trae todos los datos del pedido (afiliado, DNI, prestador, CUIT, práctica, diagnóstico, médico, orden, fechas, coseguro y constancia de práctica realizada) con lugar para firmar el paciente y el prestador.","Las pestañas de abajo ahora se ven completas en pantallas angostas: los cinco accesos del afiliado y del prestador quedan siempre visibles.","La app ahora se puede instalar en el teléfono: al abrir el link pregunta si querés agregarla a la pantalla de inicio, con un ícono para entrar directo sin buscar la dirección. En iPhone se muestran los pasos para agregarla desde Compartir.","Los formularios y las carpetas de los afiliados ahora se comparten entre dispositivos: el administrador sube una plantilla o un documento una vez y se ve en todos lados; cuando un afiliado envía un formulario completo, el administrador lo ve en cualquier dispositivo (con los archivos) y puede marcarlo como procesado.","Los teléfonos de avisos ahora se comparten entre dispositivos: el afiliado carga el suyo una vez y el administrador lo ve, y los administradores comparten sus teléfonos para los avisos y el cambio de clave.","Las DDJJ 931 y las credenciales ahora se comparten entre dispositivos. El administrador también puede validar una credencial sin cargar la DDJJ.","Los pedidos de autorización, las facturas, la auditoría médica, los envíos a facturación y los avisos ahora se comparten entre dispositivos. Cada perfil ve solo lo que le corresponde.","Los prestadores y el Nomenclador Os ahora se comparten entre dispositivos: lo que carga el administrador se ve en todos, y cada prestador actualiza su propio nomenclador.","El token de validación (10 minutos) ahora lo genera el servidor, con límite de intentos y registro de cada validación.","Tres administradores con una clave compartida y cambio de clave con aceptación.","Pendientes de facturación para el auditor, con totales por clínica, farmacia y odontología y envío a facturación por mes.","Padrón en Excel, alta de afiliados por formulario o PDF y carpeta del afiliado.","Formulario de pedido de autorización, vigencia de 30 días e importes fijos al autorizar."];
 function pareceClave(t){t=String(t||"");return /(ghp_|gho_|ghs_|github_pat_|sbp_|sb_secret|service_role|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{12,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]|clave\s*[:=]|contrase[ñn]a\s*[:=])/i.test(t)||/[A-Za-z0-9+\/_-]{40,}/.test(t.replace(/https?:\/\/\S+/g,""))}
 function actCfg(){return state.act.cfg||(state.act.cfg=Object.assign({app:"",git:"",sb:"",cf:"",notas:""},PUBCFG))}
 function actCard(){var a=state.act,c=actCfg(),ult=ACTLOG[0];
