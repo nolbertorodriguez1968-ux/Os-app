@@ -723,7 +723,7 @@ function p32Programar(){
  P32.pend=setTimeout(p32Empujar,1800)
 }
 // --- Datos compartidos - Parte 3.3: formularios ---
-var P33={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seen:{},del:{},push:0,est:""};
+var P33={ok:false,cargando:false,error:"",pend:0,primera:{},localTs:0,sig:"",baseKey:"",baseLast:"",seen:{},del:{},oculto:{},push:0,est:""};
 function p33Activo(){var u=state.user;return !!u&&(u.rol==="admin"||u.rol==="afiliado")}
 function p33Ident(){return p33Activo()?p3Ident():null}
 function p33Sig(){var u=state.user;if(!u)return "";if(u.rol==="admin")return "admin";if(u.rol==="afiliado")return "afiliado:"+u.cuil;if(u.rol==="prestador")return "prestador:"+u.cuit;if(u.rol==="auditor")return "auditor:"+(u.u||"");return ""}
@@ -731,13 +731,13 @@ function p33BaseCargar(){
  var sg=p33Sig(),k=sg?"os-p33-base-v1:"+sg:"";
  if(P33.sig===sg)return;
  if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
- P33.sig=sg;P33.baseKey=k;P33.ok=false;P33.error="";P33.primera={};P33.seen={};P33.del={};P33.baseLast="";P33.cargando=false;P33.push=0;P33.est="";
+ P33.sig=sg;P33.baseKey=k;P33.ok=false;P33.error="";P33.primera={};P33.seen={};P33.del={};P33.oculto={};P33.baseLast="";P33.cargando=false;P33.push=0;P33.est="";
  if(!k)return;
- try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P33.seen=o.seen;if(o&&o.del&&typeof o.del==="object")P33.del=o.del;P33.baseLast=localStorage.getItem(k)||""}catch(e){}
+ try{var o=JSON.parse(localStorage.getItem(k)||"null");if(o&&o.seen&&typeof o.seen==="object")P33.seen=o.seen;if(o&&o.del&&typeof o.del==="object")P33.del=o.del;if(o&&o.oculto&&typeof o.oculto==="object")P33.oculto=o.oculto;P33.baseLast=localStorage.getItem(k)||""}catch(e){}
 }
 function p33BaseGuardar(){
  if(!P33.baseKey)return;
- try{var t=JSON.stringify({seen:P33.seen,del:P33.del});if(t!==P33.baseLast){localStorage.setItem(P33.baseKey,t);P33.baseLast=t}}catch(e){}
+ try{var t=JSON.stringify({seen:P33.seen,del:P33.del,oculto:P33.oculto});if(t!==P33.baseLast){localStorage.setItem(P33.baseKey,t);P33.baseLast=t}}catch(e){}
 }
 // Si el administrador elimina un archivo, queda anotado hasta que el servidor
 // confirme el borrado. Asi una lectura no lo vuelve a mostrar.
@@ -797,7 +797,7 @@ function p33Aplicar(d,silencioso){
    var id=p33Id(R);if(!id)return;
    if(tipo==="env"&&!adm&&p3Cuil(R.c)!==miCu)return;
    var k=p33Clave(tipo,id),L=loc[id],visto=P33.seen[k];
-   if(P33.del[k])return;
+   if(P33.del[k]||P33.oculto[k])return;
    hecho[id]=1;
    if(!L){res.push(R);P33.seen[k]=p33Firma(R);return}
    // Si la copia local quedo sin archivo por falta de espacio, se usa la del servidor.
@@ -814,7 +814,7 @@ function p33Aplicar(d,silencioso){
   local0.forEach(function(L){
    var id=p33Id(L);if(!id||hecho[id])return;
    var k=p33Clave(tipo,id);
-   if(P33.del[k])return;
+   if(P33.del[k]||P33.oculto[k])return;
    if(P33.seen[k]!=null){
     if(p33Firma(L)===P33.seen[k]){delete P33.seen[k];return}
     if(!adm){delete P33.seen[k];return}
@@ -867,7 +867,7 @@ function p33Dirty(){
   });
   if(adm){
    Object.keys(P33.seen).forEach(function(k){
-    if(k.indexOf(tipo+":")!==0)return;
+    if(k.indexOf(tipo+":")!==0||P33.oculto[k])return;
     var id=k.slice(tipo.length+1);
     if(!ids[id])delm[k]={tipo:tipo,id:id}
    });
@@ -892,6 +892,18 @@ function p33Subir(j,idf,cb){
   },function(e){P33.error=String(e&&e.message?e.message:e);try{render()}catch(x){}cb(false)})
  };
  paso()
+}
+function p33SubirUno(tipo,item,cb){
+ var idf=p33Ident();if(!idf){cb(false,"No se pudo confirmar la sesión.");return}
+ var itid=p33Id(item),json;try{json=JSON.stringify(item)}catch(e){cb(false,"No se pudo preparar el formulario.");return}
+ var chs=p33Trocear(json,350000),total=chs.length,k=0,dueno=tipo==="env"?p3Cuil(item.c):(tipo==="docs"?p33Id(item):"");
+ (function paso(){
+  var fin=(k===total-1);
+  sbRpc("os_p33_guardar",Object.assign({},idf,{p_tipo:tipo,p_id:itid,p_parte:k,p_total:total,p_dueno:dueno,p_data:chs[k],p_fin:fin})).then(function(r){
+   if(r&&r.ok){if(fin)cb(true,"");else{k++;paso()}}
+   else cb(false,(r&&r.mensaje)||"No se pudo guardar en Supabase.")
+  },function(e){cb(false,String(e&&e.message?e.message:e))})
+ })();
 }
 function p33Empujar(){
  if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
@@ -1107,7 +1119,7 @@ function sendAut(p){
 // ——— Ingreso ———
 function loginView(){if(state.lrol==="prestador"&&state.pact)return actView();return loginBase()}
 function loginBase(){var r=state.lrol,L={afiliado:["CUIL","","Ingresar como afiliado"],prestador:["CUIT","Contraseña","Acceso de prestadores"],auditor:["Usuario","Contraseña","Acceso de auditoría"],admin:["Usuario","Contraseña","Acceso de administrador"]}[r];
- return `<div class="seg" role="group" aria-label="Tipo de acceso">${[["afiliado","Afiliado"],["prestador","Prestador"],["auditor","Auditoría"],["admin","Administrador"]].map(function(x){return `<button data-lrol="${x[0]}" aria-pressed="${r===x[0]}">${x[1]}</button>`}).join("")}</div><div class="card"><h2>${L[2]}</h2><label for="lu">${L[0]}</label><input id="lu" autocomplete="off" inputmode="${r==="afiliado"||r==="prestador"?"numeric":"text"}" value="${esc(state.lu)}">${r!=="afiliado"?`<label for="lp">${L[1]}</label><input id="lp" autocomplete="off" type="password" value="${esc(state.lp)}">`:""}${state.err?`<p class="err">${state.err}</p>`:""}${state.verificando?'<p class="mute">Verificando con el servidor…</p>':""}<button class="btn" id="login">Ingresar</button>${state.lok?`<p style="color:var(--ok);font-weight:600">${state.lok}</p>`:""}${r==="prestador"?`<button class="btn ghost" data-pact="1">Primer ingreso: generar mi clave</button>`:""}<div class="note">${r==="admin"?"Administradores: Nolberto, Eduardo o Adm. Una sola clave para todos. ":""}${r==="auditor"?"El usuario y la clave de auditoría los carga el administrador. ":r==="prestador"?"El administrador te da de alta; la primera vez generás tu clave. ":""}${r==="afiliado"?`Ingresá con tu CUIL. En la pestaña siguiente vas a ver tu grupo familiar.`:`<a href="#" data-fill="1">Cargar datos de prueba</a>. Acceso simulado: en la versión real, cada perfil se valida en un servidor.`}</div></div>`}
+ return `<div class="seg" role="group" aria-label="Tipo de acceso">${[["afiliado","Afiliado"],["prestador","Prestador"],["auditor","Auditoría"],["admin","Administrador"]].map(function(x){return `<button data-lrol="${x[0]}" aria-pressed="${r===x[0]}">${x[1]}</button>`}).join("")}</div><div class="card"><h2>${L[2]}</h2><label for="lu">${L[0]}</label><input id="lu" autocomplete="off" inputmode="${r==="afiliado"||r==="prestador"?"numeric":"text"}" value="${esc(state.lu)}">${r!=="afiliado"?`<label for="lp">${L[1]}</label><input id="lp" autocomplete="off" type="password" value="${esc(state.lp)}">`:""}${state.err?`<p class="err">${state.err}</p>`:""}${state.verificando?'<p class="mute">Verificando con el servidor…</p>':""}<button class="btn" id="login">Ingresar</button>${state.lok?`<p style="color:var(--ok);font-weight:600">${state.lok}</p>`:""}${r==="prestador"?`<button class="btn ghost" data-pact="1">Primer ingreso: generar mi clave</button>`:""}<div class="note">${r==="admin"?"Administradores: Nolberto, Eduardo o Adm. Una sola clave para todos. ":""}${r==="auditor"?"El usuario y la clave de auditoría los carga el administrador. ":r==="prestador"?"El administrador te da de alta; la primera vez generás tu clave. ":""}${r==="afiliado"?`Ingresá con tu CUIL. En la pestaña siguiente vas a ver tu grupo familiar.`:""}</div></div>`}
 function login(){var r=state.lrol,u=state.lu.trim(),p=state.lp.trim();state.err="";state.user=null;
  if(r==="afiliado"){
   var c0=u.replace(/\D/g,"");
@@ -1211,11 +1223,11 @@ function verArchivo(file){var ov=$("#ov");if(!ov||!file)return;cerrarOverlay();v
  ov.innerHTML=h+'<button class="out" style="position:absolute;top:12px;right:12px;margin:0;z-index:2">Cerrar</button>';ov.classList.remove("hidden")}
 function readAny(f,cb){if(/^image\//.test(f.type)){readImg(f,function(img){cb({name:f.name,type:"image/jpeg",data:img})},1600);return}var r=new FileReader();r.onload=function(){cb({name:f.name,type:f.type,data:r.result})};r.readAsDataURL(f)}
 function readMany(list,cb){var out=[],i=0;(function nx(){if(i>=list.length){cb(out);return}readAny(list[i++],function(x){out.push(x);nx()})})()}
-function formView(){var ad=state.user.rol==="admin",g=state.user.cuil,h="",rec=ENV.filter(function(e){return ad||e.c===g});
+function formView(){var ad=state.user.rol==="admin",g=state.user.cuil,h="",rec=ENV.filter(function(e){return ad?e.s!=="arch":e.c===g});
  if(ad)h+=`<div class="card"><h2>Subir formulario</h2><div class="mute">Los afiliados lo descargan, lo completan y lo envían de vuelta.</div><label for="fname">Nombre del formulario</label><input id="fname" autocomplete="off" placeholder="Alta de familiar a cargo" value="${esc(state.ff.name||"")}"><label for="fup">Archivo del formulario (PDF, Word, Excel o imagen, ideal hasta 1,5 MB)</label><input id="fup" type="file">${state.ff.file?`<div class="note" style="color:var(--ok);font-weight:600">✓ ${esc(state.ff.file.name)} (${Math.max(1,Math.round((state.ff.file.data.length*3/4)/1024))} KB) listo para subir</div>`:""}<p class="err" id="fferr">${esc(state.ff.err||"")}</p><button class="btn" id="form-up">Subir formulario</button></div>`;
  h+=`<div class="card"><h2>${ad?"Formularios disponibles":"Formularios para descargar"}</h2>${FORMS.length?FORMS.map(function(f){return `<div class="row" style="align-items:flex-start"><div><b>${esc(f.n)}</b><span class="mute">${esc(f.file.name)} · ${fechaDe(f.f)}</span>${ad&&state.fdel===String(f.id)?`<div style="margin-top:8px"><button class="chip" data-fdel2="${f.id}">Confirmar eliminar</button> <button class="chip" data-fcan="1">Cancelar</button></div>`:ad?`<div style="margin-top:8px"><button class="chip" data-fdel="${f.id}">Eliminar</button></div>`:""}</div>${ad?`<div style="display:flex;flex-direction:column;gap:6px"><button class="chip" data-fver="${f.id}">Ver</button><button class="chip" data-fdl="${f.id}">Guardar</button></div>`:`<button class="chip" data-fdl="${f.id}">Descargar</button>`}</div>`}).join(""):`<div class="mute">${ad?"Todavía no subiste formularios.":"El administrador todavía no cargó formularios."}</div>`}</div>`;
  if(!ad)h+=`<div class="card"><h2>Enviar formulario completado</h2>${FORMS.length?`<label for="fsel">Formulario</label><select id="fsel">${FORMS.map(function(f){return `<option value="${f.id}">${esc(f.n)}</option>`}).join("")}</select><label for="ffc">Formulario completado (foto, PDF o Word)</label><input id="ffc" type="file" accept=".pdf,.doc,.docx,image/*"><label for="ffd">Documentación adicional (opcional, podés elegir varios archivos)</label><input id="ffd" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"><label for="fnote">Comentario (opcional)</label><textarea id="fnote" rows="2"></textarea><p class="err" id="fferr"></p><button class="btn" id="form-send">Enviar</button>`:'<div class="mute">Cuando el administrador cargue formularios, los vas a poder enviar desde acá.</div>'}</div>`;
- h+=`<div class="card"><h2>${ad?"Formularios recibidos":"Mis envíos"}</h2>${rec.length?rec.map(function(e){var fl=e.files||[];return `<div class="row" style="align-items:flex-start"><div><b>${esc(e.t)}</b><span class="mute">${ad?esc(e.a)+" · ":""}${fechaDe(e.f)}</span>${e.det?`<span class="mute" style="display:block">${esc(e.det)}</span>`:""}${fl.length?`<div style="margin-top:8px">${fl.map(function(x,i){var fk=e.id+":"+i;return ad?`<div class="mute" style="margin-top:6px"><b>${esc(x.role)}:</b> ${esc(x.name)}<div style="margin-top:4px"><button class="chip" data-eview="${fk}">Ver</button> <button class="chip" data-edl="${fk}">Guardar</button> ${state.edel===fk?`<button class="chip" data-edel2="${fk}">Confirmar eliminar</button> <button class="chip" data-edelno="1">Cancelar</button>`:`<button class="chip" data-edel="${fk}">Eliminar</button>`}</div></div>`:`<span class="mute" style="display:block">${esc(x.role)}: ${esc(x.name)}</span>`}).join("")}</div>`:""}${ad?`<div style="margin-top:8px">${e.s==="rec"?`<button class="chip" data-fp="${e.id}">Marcar procesado</button> `:""}${state.envdel===String(e.id)?`<button class="chip" data-envdel2="${e.id}">Confirmar eliminar envío</button> <button class="chip" data-envcan="1">Cancelar</button>`:`<button class="chip" data-envdel="${e.id}">Eliminar envío</button>`}</div>`:""}</div><span class="pill ${e.s==="rec"?"warn":"ok"}">${e.s==="rec"?"Recibido":"Procesado"}</span></div>`}).join(""):'<div class="mute">Todavía no hay envíos.</div>'}</div>`;
+ h+=`<div class="card"><h2>${ad?"Formularios recibidos":"Mis envíos"}</h2>${ad&&state.fpOk&&Object.keys(state.fpOk).length?Object.keys(state.fpOk).map(function(k){return `<div class="note" style="color:var(--ok);font-weight:600;margin-bottom:8px">${esc(state.fpOk[k])}</div>`}).join(""):""}${rec.length?rec.map(function(e){var fl=e.files||[];return `<div class="row" style="align-items:flex-start"><div><b>${esc(e.t)}</b><span class="mute">${ad?esc(e.a)+" · ":""}${fechaDe(e.f)}</span>${e.det?`<span class="mute" style="display:block">${esc(e.det)}</span>`:""}${fl.length?`<div style="margin-top:8px">${fl.map(function(x,i){var fk=e.id+":"+i;return ad?`<div class="mute" style="margin-top:6px"><b>${esc(x.role)}:</b> ${esc(x.name)}<div style="margin-top:4px"><button class="chip" data-eview="${fk}">Ver</button> <button class="chip" data-edl="${fk}">Guardar</button> ${state.edel===fk?`<button class="chip" data-edel2="${fk}">Confirmar eliminar</button> <button class="chip" data-edelno="1">Cancelar</button>`:`<button class="chip" data-edel="${fk}">Eliminar</button>`}</div></div>`:`<span class="mute" style="display:block">${esc(x.role)}: ${esc(x.name)}</span>`}).join("")}</div>`:""}${ad?`<div style="margin-top:8px">${e.s==="rec"?(state.fpOk&&state.fpOk[String(e.id)]?`<span class="mute">Guardando en Supabase…</span> `:`<button class="chip" data-fp="${e.id}">Marcar procesado</button> `):""}${state.envdel===String(e.id)?`<button class="chip" data-envdel2="${e.id}">Confirmar eliminar envío</button> <button class="chip" data-envcan="1">Cancelar</button>`:`<button class="chip" data-envdel="${e.id}">Eliminar envío</button>`}</div>`:""}</div><span class="pill ${e.s==="rec"?"warn":"ok"}">${e.s==="rec"?"Recibido":"Procesado"}</span></div>`}).join(""):'<div class="mute">Todavía no hay envíos.</div>'}</div>`;
  return h}
 
 // ——— Prestador (sin datos de F.931 ni de aportes) ———
@@ -2254,7 +2266,53 @@ document.addEventListener("click",function(e){
  if(d.img){var it=PEND.filter(function(a){return String(a.id)===d.img})[0];if(it){$("#ov").innerHTML='<img alt="Imagen del pedido" src="'+it.img+'">';$("#ov").classList.remove("hidden")}return}
  if(d.res){if(state.user.rol!=="auditor")return;var pr=d.res.split(":"),NT={ok:"",obs:"Falta información: adjuntá el informe médico.",bad:"No cumple los criterios de cobertura."};PEND.forEach(function(a){if(String(a.id)===pr[0]){a.s=pr[1];a.nota=NT[pr[1]];a.por=state.user.n;a.fr=isoDe(new Date());if(pr[1]==="ok"){a.vig=sumDias(isoDe(new Date()),30);if(a.cod){a.cos=coseguroDe(a);var oi=NOM.items.filter(function(x){return x.cod===a.cod})[0];a.impOs=oi?oi.v:0}}notificar(a,pr[1])}});render();return}
  if(d.au){if(state.user.rol!=="auditor")return;var q2=d.au.split(":"),N2={ok:"",obs:"Falta documentación: enviala por WhatsApp.",bad:"No cumple los criterios de cobertura."};AUD.forEach(function(a){if(String(a.id)===q2[0]){a.s=q2[1];a.nota=N2[q2[1]];a.por=state.user.n}});render();return}
- if(d.fp){ENV.forEach(function(f){if(String(f.id)===d.fp)f.s="proc"});save();render();return}
+ if(d.fp){
+  if(!state.fpOk)state.fpOk={};
+  var fpId=String(d.fp),it=ENV.filter(function(f){return String(f.id)===fpId})[0];
+  if(!it||state.user.rol!=="admin")return;
+  state.fpOk[fpId]="Subiendo y guardando en Supabase…";render();
+  var antes=JSON.parse(JSON.stringify(it)),esp=0;
+  it.s="arch";
+  (function hacer(){
+   if(P33.push){
+    if(esp++<40){setTimeout(hacer,250);return}
+    state.fpOk[fpId]="";delete state.fpOk[fpId];
+    alert("Hay una sincronización en curso. Intentá de nuevo en unos segundos.");
+    try{render()}catch(err){}
+    return
+   }
+   if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
+   if(!nubeOk()||!p33Ident()){
+    state.fpOk[fpId]="";delete state.fpOk[fpId];
+    alert("No hay conexión con Supabase. El formulario sigue en el panel.");
+    try{render()}catch(err){}
+    return
+   }
+   P33.push=1;
+   p33SubirUno("env",it,function(ok,msg){
+    P33.push=0;
+    if(ok){
+     var k=p33Clave("env",fpId);
+     P33.seen[k]=p33Firma(it);P33.oculto[k]=1;p33BaseGuardar();
+     state.fpOk[fpId]="✓ Subido y guardado en Supabase";
+     // Se saca del panel, pero no se borra nada de Supabase (queda archivado).
+     ENV=ENV.filter(function(f){return String(f.id)!==fpId});
+     if(state.envdel===fpId)state.envdel="";
+     try{save()}catch(err){}
+     render();
+     setTimeout(function(){if(state.fpOk&&state.fpOk[fpId]==="✓ Subido y guardado en Supabase"){delete state.fpOk[fpId];try{render()}catch(err){}}},6000);
+    }else{
+     // No se toca nada: se vuelve al estado anterior.
+     var ix=ENV.findIndex(function(f){return String(f.id)===fpId});
+     if(ix>=0)ENV[ix]=antes;else ENV.unshift(antes);
+     delete state.fpOk[fpId];
+     alert("No se pudo guardar en Supabase. El formulario sigue en el panel.\n\n"+(msg||"Revisá la conexión e intentá de nuevo."));
+     try{render()}catch(err){}
+    }
+   });
+  })();
+  return
+ }
  if(d.goto){if(d.tema)state.tema=d.tema;setTab(d.goto);return}
   if(d.altasver){state.altasDetalle=!state.altasDetalle;render();return}
   if(d.altassubir){subirAltasPendientes();return}
