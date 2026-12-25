@@ -1223,7 +1223,7 @@ function verArchivo(file){var ov=$("#ov");if(!ov||!file)return;cerrarOverlay();v
  ov.innerHTML=h+'<button class="out" style="position:absolute;top:12px;right:12px;margin:0;z-index:2">Cerrar</button>';ov.classList.remove("hidden")}
 function readAny(f,cb){if(/^image\//.test(f.type)){readImg(f,function(img){cb({name:f.name,type:"image/jpeg",data:img})},1600);return}var r=new FileReader();r.onload=function(){cb({name:f.name,type:f.type,data:r.result})};r.readAsDataURL(f)}
 function readMany(list,cb){var out=[],i=0;(function nx(){if(i>=list.length){cb(out);return}readAny(list[i++],function(x){out.push(x);nx()})})()}
-function formView(){var ad=state.user.rol==="admin",g=state.user.cuil,h="",rec=ENV.filter(function(e){return ad?e.s!=="arch":e.c===g});
+function formView(){var ad=state.user.rol==="admin",g=state.user.cuil,h="",rec=ENV.filter(function(e){return ad?e.s==="rec":e.c===g});
  if(ad)h+=`<div class="card"><h2>Subir formulario</h2><div class="mute">Los afiliados lo descargan, lo completan y lo envían de vuelta.</div><label for="fname">Nombre del formulario</label><input id="fname" autocomplete="off" placeholder="Alta de familiar a cargo" value="${esc(state.ff.name||"")}"><label for="fup">Archivo del formulario (PDF, Word, Excel o imagen, ideal hasta 1,5 MB)</label><input id="fup" type="file">${state.ff.file?`<div class="note" style="color:var(--ok);font-weight:600">✓ ${esc(state.ff.file.name)} (${Math.max(1,Math.round((state.ff.file.data.length*3/4)/1024))} KB) listo para subir</div>`:""}<p class="err" id="fferr">${esc(state.ff.err||"")}</p><button class="btn" id="form-up">Subir formulario</button></div>`;
  h+=`<div class="card"><h2>${ad?"Formularios disponibles":"Formularios para descargar"}</h2>${FORMS.length?FORMS.map(function(f){return `<div class="row" style="align-items:flex-start"><div><b>${esc(f.n)}</b><span class="mute">${esc(f.file.name)} · ${fechaDe(f.f)}</span>${ad&&state.fdel===String(f.id)?`<div style="margin-top:8px"><button class="chip" data-fdel2="${f.id}">Confirmar eliminar</button> <button class="chip" data-fcan="1">Cancelar</button></div>`:ad?`<div style="margin-top:8px"><button class="chip" data-fdel="${f.id}">Eliminar</button></div>`:""}</div>${ad?`<div style="display:flex;flex-direction:column;gap:6px"><button class="chip" data-fver="${f.id}">Ver</button><button class="chip" data-fdl="${f.id}">Guardar</button></div>`:`<button class="chip" data-fdl="${f.id}">Descargar</button>`}</div>`}).join(""):`<div class="mute">${ad?"Todavía no subiste formularios.":"El administrador todavía no cargó formularios."}</div>`}</div>`;
  if(!ad)h+=`<div class="card"><h2>Enviar formulario completado</h2>${FORMS.length?`<label for="fsel">Formulario</label><select id="fsel">${FORMS.map(function(f){return `<option value="${f.id}">${esc(f.n)}</option>`}).join("")}</select><label for="ffc">Formulario completado (foto, PDF o Word)</label><input id="ffc" type="file" accept=".pdf,.doc,.docx,image/*"><label for="ffd">Documentación adicional (opcional, podés elegir varios archivos)</label><input id="ffd" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"><label for="fnote">Comentario (opcional)</label><textarea id="fnote" rows="2"></textarea><p class="err" id="fferr"></p><button class="btn" id="form-send">Enviar</button>`:'<div class="mute">Cuando el administrador cargue formularios, los vas a poder enviar desde acá.</div>'}</div>`;
@@ -2275,20 +2275,21 @@ document.addEventListener("click",function(e){
    try{p33Cargar(false)}catch(err){}
    return
   }
+  state.envdel="";state.edel="";
   state.fpOk[fpId]="Subiendo y guardando en Supabase…";render();
   var antes=JSON.parse(JSON.stringify(it)),esp=0;
-  it.s="arch";
+  it.s="proc";
   (function hacer(){
    if(P33.push){
     if(esp++<40){setTimeout(hacer,250);return}
-    state.fpOk[fpId]="";delete state.fpOk[fpId];
+    it.s=antes.s;state.fpOk[fpId]="";delete state.fpOk[fpId];
     alert("Hay una sincronización en curso. Intentá de nuevo en unos segundos.");
     try{render()}catch(err){}
     return
    }
    if(P33.pend){clearTimeout(P33.pend);P33.pend=0}
    if(!nubeOk()||!p33Ident()){
-    state.fpOk[fpId]="";delete state.fpOk[fpId];
+    it.s=antes.s;state.fpOk[fpId]="";delete state.fpOk[fpId];
     alert("No hay conexión con Supabase. El formulario sigue en el panel.");
     try{render()}catch(err){}
     return
@@ -2298,10 +2299,9 @@ document.addEventListener("click",function(e){
     P33.push=0;
     if(ok){
      var k=p33Clave("env",fpId);
-     P33.seen[k]=p33Firma(it);P33.oculto[k]=1;p33BaseGuardar();
+     P33.seen[k]=p33Firma(it);p33BaseGuardar();
      state.fpOk[fpId]="✓ Subido y guardado en Supabase";
-     // Se saca del panel, pero no se borra nada de Supabase (queda archivado).
-     ENV=ENV.filter(function(f){return String(f.id)!==fpId});
+     // Sale de "Formularios recibidos" pero queda en Supabase y en la carpeta del afiliado.
      if(state.envdel===fpId)state.envdel="";
      try{save()}catch(err){}
      render();
