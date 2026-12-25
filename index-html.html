@@ -2270,6 +2270,11 @@ document.addEventListener("click",function(e){
   if(!state.fpOk)state.fpOk={};
   var fpId=String(d.fp),it=ENV.filter(function(f){return String(f.id)===fpId})[0];
   if(!it||state.user.rol!=="admin")return;
+  if(P33.cargando||p33Ligero(it)){
+   alert("El archivo de este formulario todavía no está completo en este dispositivo (se está cargando desde Supabase).\n\nEsperá unos segundos y volvé a intentar. No se hizo ningún cambio.");
+   try{p33Cargar(false)}catch(err){}
+   return
+  }
   state.fpOk[fpId]="Subiendo y guardando en Supabase…";render();
   var antes=JSON.parse(JSON.stringify(it)),esp=0;
   it.s="arch";
