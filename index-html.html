@@ -2214,10 +2214,11 @@ document.addEventListener("click",function(e){
   FORMS.push({id:uid(),n:fn,file:fx,f:isoDe(new Date())});state.ff={};save();render();return}
  if(id==="form-send"){var fe=$("#fferr"),fm=FORMS.filter(function(x){return String(x.id)===$("#fsel").value})[0],fc=$("#ffc").files[0],fd=Array.prototype.slice.call($("#ffd").files||[]);
   if(!fm){fe.textContent="Elegí un formulario.";return}
-  if(!fc){fe.textContent="Subí el formulario completado.";return}
-  var tam=fc.size+fd.reduce(function(t,x){return t+x.size},0);
+  if(!fc&&!fd.length){fe.textContent="Subí el formulario completado o al menos un archivo en documentación adicional.";return}
+  var files=[];if(fc)files.push(fc);files=files.concat(fd);
+   var tam=files.reduce(function(t,x){return t+x.size},0);
   if(tam>4000000){fe.textContent="Los archivos suman más de 4 MB. Mandá menos archivos o más livianos.";return}
-  readMany([fc].concat(fd),function(fl){fl.forEach(function(x,i){x.role=i?"Adicional":"Formulario completado"});ENV.unshift({id:uid(),c:state.user.cuil,a:FAMILY[state.who].n,t:fm.n,det:$("#fnote").value.trim(),f:isoDe(new Date()),s:"rec",files:fl});save();render()});return}
+  readMany(files,function(fl){var off=0;if(fc){fl[0].role="Formulario completado";off=1}fl.forEach(function(x,i){if(i>=off)x.role="Adicional"});ENV.unshift({id:uid(),c:state.user.cuil,a:FAMILY[state.who].n,t:fm.n,det:$("#fnote").value.trim(),f:isoDe(new Date()),s:"rec",files:fl});save();render()});return}
  if(d.fver){var fv=FORMS.filter(function(x){return String(x.id)===d.fver})[0];if(fv)verArchivo(fv.file);return}
  if(d.fdl){var fx=FORMS.filter(function(x){return String(x.id)===d.fdl})[0];if(fx)bajar(fx.file);return}
  if(d.eview){var evp=d.eview.split(":"),evx=ENV.filter(function(x){return String(x.id)===evp[0]})[0];if(evx&&evx.files&&evx.files[+evp[1]])verArchivo(evx.files[+evp[1]]);return}
