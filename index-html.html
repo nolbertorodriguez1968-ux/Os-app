@@ -1737,11 +1737,19 @@ var AL_T=[["ape","Apellidos"],["nom","Nombres"],["cuil","CUIL"],["doc","Tipo y N
 var AL_E=[["cuit","CUIT"],["rs","Razón social"],["domEst","Domicilio del establecimiento"],["domLegal","Domicilio legal o administrativo"],["tel","Teléfono"],["email","Email"]];
 var AL_F=[["ape","Apellidos"],["nom","Nombres"],["doc","Tipo y N.º de documento"],["cuil","CUIL"],["nac","Fecha de nacimiento"],["sexo","Sexo"],["nacion","Nacionalidad"],["ecivil","Estado civil"]];
 var REL_OP=[["CONYUGE","Cónyuge"],["HIJO","Hijo/a"],["OTRO","Otro familiar"]];
-function altaNueva(){return {t:{},e:{},f:[],pdf:null,rev:false,err:"",info:""}}
+function altaNueva(){return {t:{},e:{},f:[],pdf:null,rev:false,err:"",info:"",modo:"",titOk:null}}
 function afAlta(){var h="",o=state.altaOk,a=state.alta;
+ if(o&&o.fam)return `<div class="card"><span class="pill ok">Familiar agregado</span><p>${esc(o.n)} quedó agregado al grupo del titular ${fmtCuil(o.cuil)}.</p>${o.nube?`<div class="note" style="margin-top:8px">${esc(o.nube)}</div>`:""}<button class="btn ghost" data-altaokx="1">Cerrar</button></div>`;
  if(o)h+=`<div class="card"><span class="pill ok">Inscripción completada</span><p>${esc(o.n)} quedó dado de alta. Puede ingresar con su CUIL ${fmtCuil(o.cuil)}.</p>${o.tel?`<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${o.tel}?text=${encodeURIComponent("Hola "+o.nom+", tu inscripción en Os fue completada. Ya podés ingresar a la aplicación con tu CUIL ("+fmtCuil(o.cuil)+").")}">Enviar WhatsApp: inscripción completada</a>`:`<div class="note">No se cargó un teléfono: no se puede avisar por WhatsApp. Se puede agregar editando el padrón más adelante.</div>`}${o.nube?`<div class="note" style="margin-top:8px">${esc(o.nube)}</div>`:""}<button class="btn ghost" data-altaokx="1">Cerrar</button></div>`;
- if(!a)return h+`<div class="card"><h2>Nueva afiliación</h2><div class="mute">Completá el formulario o subí el PDF de afiliación lleno: el sistema lo lee y vos revisás los datos antes de confirmar.</div><button class="btn" data-altanew="1">Completar el formulario</button><label for="alpdf" style="margin-top:12px">Leer un PDF de afiliación lleno</label><input id="alpdf" type="file" accept=".pdf,application/pdf"><div class="note">Se lee en este dispositivo. También se puede leer un PDF escaneado o una foto guardada como PDF: el sistema intenta reconocer el texto y después vos revisás los datos.</div></div>`;
+ if(!a)return h+`<div class="card"><h2>Nueva afiliación</h2><div class="mute">Completá el formulario o subí el PDF de afiliación lleno: el sistema lo lee y vos revisás los datos antes de confirmar.</div><button class="btn" data-altanew="1">Completar el formulario</button><label for="alpdf" style="margin-top:12px">Leer un PDF de afiliación lleno</label><input id="alpdf" type="file" accept=".pdf,application/pdf"><div class="note">Se lee en este dispositivo. También se puede leer un PDF escaneado o una foto guardada como PDF: el sistema intenta reconocer el texto y después vos revisás los datos.</div><button class="btn ghost" data-altafam="1" style="margin-top:10px">Agregar familiar a un titular ya registrado</button></div>`;
  var inp=function(pre,k,lab,v,extra){return `<label for="${pre}${k}">${lab}</label><input id="${pre}${k}" autocomplete="off" value="${esc(v||"")}"${extra||""}>`};
+ if(a.modo==="fam"){
+  var tit=a.titOk,m0=a.f[0]||{};
+  h+=`<div class="card"><h2>Agregar familiar a titular registrado</h2><div class="mute">Ingresá el CUIL del titular ya registrado y buscalo. No hace falta completar los datos del titular ni del empleador.</div><label for="alt_cuil">CUIL del titular registrado</label><input id="alt_cuil" inputmode="numeric" maxlength="13" autocomplete="off" placeholder="20-12345678-6" value="${esc(a.t.cuil||"")}"><button class="chip" data-alfbuscar="1" style="margin-top:8px">Buscar titular</button>${tit?`<div class="note" style="margin-top:8px">Titular encontrado: <b>${esc(titulo(tit.n))}</b> · CUIL ${fmtCuil(tit.c)}${tit.loc?" · "+esc(tit.loc):""}</div>`:""}</div>`;
+  h+=`<div class="card"><h2>Datos del familiar</h2><label for="alf0_rel">Vínculo</label><select id="alf0_rel">${REL_OP.map(function(r){return `<option value="${r[0]}" ${m0.rel===r[0]?"selected":""}>${r[1]}</option>`}).join("")}</select>${AL_F.map(function(f){return inp("alf0_",f[0],f[1],m0[f[0]])}).join("")}</div>`;
+  h+=`<div class="card"><label class="chk"><input type="checkbox" id="alrev" ${a.rev?"checked":""}> Revisé los datos y los confirmo.</label>${a.err?`<p class="err">${esc(a.err)}</p>`:""}<button class="btn" id="alta-fam-ok">Confirmar familiar</button><button class="btn ghost" id="alta-no">Cancelar</button></div>`;
+  return h
+ }
  h+=`<div class="card"><h2>Nueva afiliación</h2>${a.info?`<p style="color:var(--ok);font-weight:600">${esc(a.info)}</p>`:""}${a.pdf?`<div class="note">PDF adjunto: ${esc(a.pdf.name)}. Se guarda en la carpeta del afiliado.</div>`:`<label for="alpdf">Leer un PDF de afiliación lleno, escaneado o una foto guardada como PDF (opcional)</label><input id="alpdf" type="file" accept=".pdf,application/pdf">`}</div>`;
  h+=`<div class="card"><h2>Datos del titular</h2>${AL_T.map(function(f){return inp("alt_",f[0],f[1],a.t[f[0]])}).join("")}</div>`;
  h+=`<div class="card"><h2>Datos del empleador</h2>${AL_E.map(function(f){return inp("ale_",f[0],f[1],a.e[f[0]])}).join("")}</div>`;
@@ -1791,6 +1799,34 @@ function confirmarAlta(){var a=state.alta,t=a.t,e=a.e,fail=function(m){a.err=m;r
     render();
    });
   })()}
+function confirmarAltaFam(){var a=state.alta,fail=function(m){a.err=m;render()};
+ if(!a.rev)return fail("Tildá «Revisé los datos y los confirmo» para continuar.");
+ var cuil=digs(a.t.cuil);
+ if(!cuilOk(cuil))return fail("El CUIL del titular no es válido. Revisá los 11 dígitos.");
+ var tit=PADRON.filter(function(r){return r.cond==="TITULAR"&&r.c===cuil})[0];
+ if(!tit)return fail("No hay un titular registrado con ese CUIL. Tocá «Buscar titular» antes de confirmar.");
+ var m=a.f[0]||{},up=function(x){return String(x||"").toUpperCase().replace(/\s+/g," ").trim()};
+ var nm=up((m.ape||"")+" "+(m.nom||"")),d=docNum(m.doc)||digs(m.cuil).slice(2,10),hoy=fechaDe(isoDe(new Date()));
+ if(!(m.ape||"").trim()||!(m.nom||"").trim())return fail("Completá los apellidos y nombres del familiar.");
+ if(d.length<7||d.length>8)return fail("El DNI no es válido (7 u 8 dígitos).");
+ if(d===cuil.slice(2,10)||PADRON.some(function(r){return dniDe(r)===d}))return fail("Ese DNI ya está en el padrón.");
+ var r={c:d,n:nm,cond:m.rel||"HIJO",tc:cuil,loc:tit.loc||"",alta:hoy,cuit:tit.cuit||"",ficha:m,nuevo:true};
+ PADRON.push(Object.assign({},r,{local:true}));ALTAS.push(r);
+ buildPadron();state.altaOk={n:titulo(nm),cuil:cuil,fam:true};state.alta=null;save();render();
+ // Subir a Supabase (padron compartido), igual que una alta nueva.
+ var filas=[{dni:d,cuil:"",apellido_nombre:nm,condicion:r.cond,grupo_cuil:cuil,localidad:r.loc,provincia:"",empresa_cuit:r.cuit,fecha_alta:hoy}];
+ (function subirFam(){
+  var clave=(state.user&&state.user.rol==="admin"&&state.user.clave)?state.user.clave:"";
+  if(!clave||!nubeOk()){state.altaOk.nube="El familiar se guardó en este dispositivo. Para que aparezca en todos lados, hay que subirlo a Supabase (ejecutar el SQL 14_alta_afiliado.sql) y entrar como administrador con clave.";render();return}
+  sbRpc("os_alta_afiliado",{p_clave:clave,p_filas:filas}).then(function(res){
+   if(res&&res.ok){
+    ALTAS=(ALTAS||[]).filter(function(x){return String(x.c)!==d});
+    PADRON.forEach(function(x){if(String(x.c)===d)x.local=false});
+    buildPadron();save();state.altaOk.nube="Familiar guardado también en Supabase (ya aparece en todos los dispositivos).";
+   }else state.altaOk.nube=(res&&res.mensaje)||"Se guardó en este dispositivo, pero no se pudo subir a Supabase. Revise que esté ejecutado el SQL 14_alta_afiliado.sql.";
+   render();
+  },function(e){state.altaOk.nube="Se guardó en este dispositivo, pero no se pudo subir a Supabase: "+(e&&e.message?e.message:e);render()});
+ })()}
 // lectura del PDF (pdf.js): se agrupa el texto por renglones y se asocia cada rótulo con su valor
 function lineasDeItems(pags){var out=[];pags.forEach(function(items){var l=items.filter(function(i){return String(i.str).trim()}).map(function(i){return {x:i.transform[4],y:i.transform[5],s:i.str}}).sort(function(a,b){return b.y-a.y||a.x-b.x}),rows=[];
   l.forEach(function(i){var r=rows[rows.length-1];if(r&&Math.abs(r.y-i.y)<=5)r.it.push(i);else rows.push({y:i.y,it:[i]})});
@@ -2001,7 +2037,7 @@ function setTab(t){state.tab=t;state.cu=null;state.audKey=null;state.nmsg="";sta
 
 document.addEventListener("click",function(e){
  var ov=$("#ov");if(ov&&!ov.classList.contains("hidden")){cerrarOverlay();return}
- var t=e.target.closest("[data-tab],[data-who],[data-esp],[data-tema],[data-goto],[data-lrol],[data-fill],[data-res],[data-au],[data-fp],[data-ver],[data-hist],[data-img],[data-demo],#voz,#voz-rep,#voz-off,[data-aclaveok],[data-aclaveno],#upd-go,#upd-yes,#upd-no,#pub-save,#pub-down,#pub-req,#adm-tel,#adm-prop,[data-admok],[data-admno],[data-admcan],[data-admav],[data-efc],[data-efno],[data-efok],#env-xls,[data-xmes],[data-prmes],#pfad-xls,[data-pc],[data-psolo],[data-pcall],[data-pcnone],#pc-xls,[data-altanew],[data-alfadd],[data-alfdel],#alta-ok,#alta-no,[data-altaokx],[data-afcarp],[data-afcerrar],[data-docver],[data-docdl],[data-docdel],[data-docdel2],[data-docno],#doc-up,[data-aelim],[data-aelimok],[data-aelimno],[data-hborrar],[data-hok],[data-hno],[data-anu],[data-anu2],[data-anuno],[data-nenv],[data-autdl],[data-imgc],#tel-save,[data-simq],[data-simc],[data-pcuited],[data-pcuitok],[data-pcuitno],[data-cedit],[data-notif],[data-gonom],[data-fver],[data-fdl],[data-eview],[data-edl],[data-edel],[data-edel2],[data-edelno],[data-desc],[data-deskok],[data-deskno],#env-xls,[data-envdel2],[data-envcan],[data-fdel],[data-fdel2],[data-fcan],#form-up,[data-pnom],[data-pnomreset],[data-pnomx],#c-ok,#c-no,[data-fall],[data-fnone],[data-fimg],#fact-go,[data-pgprov],[data-pgall],[data-pgnone],[data-pgimg],[data-pgpdf],#pg-go,[data-ng],[data-nmore],[data-ndel],[data-ndel2],[data-ncan],[data-nref],#nom-add,[data-paut],[data-pcod],[data-pdel],[data-pdel2],[data-pcan],[data-pact],#prov-new,#act-go,[data-aclave],[data-aact],#aud-new,#login,#out,#go,#vgo,#a-send,#p-send,#aud-send,#form-send,#dj-go,#val-go,#dl,[data-altassubir],[data-altasver],[data-altasdescartar],[data-altasdescartarok],[data-altascancelar]");if(!t)return;
+ var t=e.target.closest("[data-tab],[data-who],[data-esp],[data-tema],[data-goto],[data-lrol],[data-fill],[data-res],[data-au],[data-fp],[data-ver],[data-hist],[data-img],[data-demo],#voz,#voz-rep,#voz-off,[data-aclaveok],[data-aclaveno],#upd-go,#upd-yes,#upd-no,#pub-save,#pub-down,#pub-req,#adm-tel,#adm-prop,[data-admok],[data-admno],[data-admcan],[data-admav],[data-efc],[data-efno],[data-efok],#env-xls,[data-xmes],[data-prmes],#pfad-xls,[data-pc],[data-psolo],[data-pcall],[data-pcnone],#pc-xls,[data-altanew],[data-alfadd],[data-alfdel],[data-altafam],[data-alfbuscar],#alta-ok,#alta-fam-ok,#alta-no,[data-altaokx],[data-afcarp],[data-afcerrar],[data-docver],[data-docdl],[data-docdel],[data-docdel2],[data-docno],#doc-up,[data-aelim],[data-aelimok],[data-aelimno],[data-hborrar],[data-hok],[data-hno],[data-anu],[data-anu2],[data-anuno],[data-nenv],[data-autdl],[data-imgc],#tel-save,[data-simq],[data-simc],[data-pcuited],[data-pcuitok],[data-pcuitno],[data-cedit],[data-notif],[data-gonom],[data-fver],[data-fdl],[data-eview],[data-edl],[data-edel],[data-edel2],[data-edelno],[data-desc],[data-deskok],[data-deskno],#env-xls,[data-envdel2],[data-envcan],[data-fdel],[data-fdel2],[data-fcan],#form-up,[data-pnom],[data-pnomreset],[data-pnomx],#c-ok,#c-no,[data-fall],[data-fnone],[data-fimg],#fact-go,[data-pgprov],[data-pgall],[data-pgnone],[data-pgimg],[data-pgpdf],#pg-go,[data-ng],[data-nmore],[data-ndel],[data-ndel2],[data-ncan],[data-nref],#nom-add,[data-paut],[data-pcod],[data-pdel],[data-pdel2],[data-pcan],[data-pact],#prov-new,#act-go,[data-aclave],[data-aact],#aud-new,#login,#out,#go,#vgo,#a-send,#p-send,#aud-send,#form-send,#dj-go,#val-go,#dl,[data-altassubir],[data-altasver],[data-altasdescartar],[data-altasdescartarok],[data-altascancelar]");if(!t)return;
  var d=t.dataset,id=t.id;
  if(id==="voz"){if(state.voz)vozApagar();else{state.voz=true;state.vozSig="";state.vozHola=true;render()}return}
  if(id==="voz-off"){vozApagar();return}
@@ -2058,6 +2094,12 @@ document.addEventListener("click",function(e){
  if(d.pcall){PCOLS.forEach(function(c){pcols()[c[0]]=true});render();return}
  if(d.pcnone){state.pcols={};render();return}
  if(d.altanew){state.alta=altaNueva();state.altaOk=null;render();return}
+ if(d.altafam){state.alta=altaNueva();state.alta.modo="fam";state.alta.f=[{rel:"HIJO"}];state.altaOk=null;render();return}
+ if(d.alfbuscar){var ac=digs(state.alta&&state.alta.t.cuil),at=PADRON.filter(function(r){return r.cond==="TITULAR"&&r.c===ac})[0];
+  state.alta.titOk=at?{c:at.c,n:at.n,loc:at.loc,cuit:at.cuit}:null;
+  state.alta.err=at?"":"No hay un titular registrado con ese CUIL.";
+  render();return}
+ if(id==="alta-fam-ok"){confirmarAltaFam();return}
  if(d.altaokx){state.altaOk=null;render();return}
  if(id==="alta-no"){state.alta=null;render();return}
  if(id==="alta-ok"){confirmarAlta();return}
